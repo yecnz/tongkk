@@ -465,6 +465,12 @@ const CourseDetailModal = ({
 // link/linkLabel이 있으면 카드 하단에 바로가기 버튼이 표시된다(예: 설문 구글폼).
 const NOTICES: { date: string; tag: string; title: string; body: string; link?: string; linkLabel?: string }[] = [
   {
+    date: "2026.12.06",
+    tag: "업데이트",
+    title: "강의자료 그림·표 인식 개선",
+    body: "이제 강의자료 속 그림과 표도 더 잘 읽어요. 이미 올린 자료는 다시 업로드하면 적용돼요.",
+  },
+  {
     date: "2026.06.11",
     tag: "설문",
     title: "사용자 설문에 참여하세요",
