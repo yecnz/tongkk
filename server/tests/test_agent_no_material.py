@@ -36,3 +36,15 @@ def test_term_format_drops_source_slot_without_material():
     no_ref = tool_fn.func(state={})
     assert "원문 내용" in with_ref
     assert "원문 내용" not in no_ref and "근거로 본 자료: 일반 지식" in no_ref
+
+
+def test_keeps_needed_sentences_mentioning_material():
+    keep = [
+        "네, 강의자료에 없는 내용도 일반 지식으로 답해드릴게요.",
+        "업로드한 강의자료가 없으면 대시보드에서 추가하세요.",
+        "강의자료에서 확인되지 않아 일반 지식으로 설명하면, TRIM은 SSD 명령입니다.",
+        "이 강의자료에 상관없이 설명할게요.",
+        "강의자료에 나오지 않는 내용도 물어봐도 돼요.",
+    ]
+    for text in keep:
+        assert strip(text) == text
