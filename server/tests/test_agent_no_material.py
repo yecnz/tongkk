@@ -1,0 +1,30 @@
+"""자료 없는 튜터 답변에서 '이 강의자료에는 나오지 않습니다' 문장만 지우는지 확인한다."""
+
+from agent import _strip_no_material_sentence as strip
+
+
+def test_removes_standalone_bold_line():
+    text = "일반적으로 저장됩니다.\n\n다만 **이 강의자료에는 이 내용이 나오지 않습니다**.\n근거로 본 자료: 일반 지식"
+    assert strip(text) == "일반적으로 저장됩니다.\n\n근거로 본 자료: 일반 지식"
+
+
+def test_removes_bullet_and_mid_line_sentence():
+    text = "- 설계에 따라 다릅니다. 다만 이 강의자료에는 없습니다.\n- 다만 이 강의자료에는 이 내용이 나오지 않습니다.\n- 트랙 단위로 저장"
+    assert strip(text) == "- 설계에 따라 다릅니다.\n- 트랙 단위로 저장"
+
+
+def test_keeps_unrelated_text():
+    text = "- **플래터**는 원판입니다.\n\n다음으로 알려드릴게요:\n- 트랙 구조"
+    assert strip(text) == text
+
+
+def test_removes_other_phrasings():
+    text = ("- 제공된 강의자료에서 **TRIM**이라는 용어는 확인되지 않았습니다.\n"
+            "   - 제공된 강의자료에는 **TRIM**이 등장하지 않습니다.\n"
+            "- **TRIM**은 SSD 명령입니다.")
+    assert strip(text) == "- **TRIM**은 SSD 명령입니다."
+
+
+def test_keeps_how_to_add_material_guide():
+    text = "1. Tongkk 대시보드에서 `+ 강의 추가하기`\n2. `추가하고 자료 올리기` (PDF·PPT·이미지 등)"
+    assert strip(text) == text

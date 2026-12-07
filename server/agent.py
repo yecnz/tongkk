@@ -1,5 +1,6 @@
 from usage import UsageCallback
 import os
+import re
 import threading
 from collections import OrderedDict
 from typing import Annotated, Literal
@@ -100,6 +101,7 @@ def term_explanation_format() -> str:
     """전문용어 설명 요청 전에 호출해 용어 풀이 기준을 가져온다."""
     return """용어 설명 출력 기준:
 - 원문에 등장한 전문용어를 우선 설명하고, 원문에서 근거를 찾을 수 없는 용어는 1번 원문 내용에 '이 강의자료에는 나오지 않는 용어입니다' 한 줄만 쓰고, 2번 설명에서 일반적인 뜻을 풀어준다. 이때 우선순위 3번의 오답 방지 기준(일반화 금지·수치는 확실할 때만·확신 없으면 교수님께 확인 안내)을 따른다.
+- 강의자료가 아예 제공되지 않은 대화에서는 1번 원문 내용 항목을 빼고 2~4번만 작성한다.
 - 용어가 여러 개면 용어명을 소제목으로 구분하고, 용어마다 아래 4개 항목을 순서대로 작성한다.
 
 용어마다 다음 4개 항목으로 작성한다:
@@ -108,7 +110,7 @@ def term_explanation_format() -> str:
 3. **보충 설명**: 원문에는 없지만 이해에 도움이 되는 배경·예시·비유를 덧붙인다. 이 부분은 자료 근거가 아니므로 반드시 맨 앞에 `**자료 외 보충:**` 라벨을 붙여 구분하고, 정확하거나 도움이 되는 내용이 없으면 억지로 채우지 말고 생략한다.
 4. **더 공부하면 좋은 주제**: 이어서 찾아보면 좋은 주제를 1~3개 추천한다.
 
-- 위 4개 항목을 마친 뒤 `근거로 본 자료: ...` 한 줄을 붙이고, 답변 맨 끝의 후속 질문 형식을 그대로 유지한다."""
+- 위 4개 항목을 마친 뒤 `근거로 본 자료: ...` 한 줄을 붙이고(강의자료에 없는 용어라 자료를 쓰지 않았다면 `근거로 본 자료: 일반 지식`), 답변 맨 끝의 후속 질문 형식을 그대로 유지한다."""
 
 
 @tool
@@ -233,6 +235,24 @@ NO_REFERENCE_NOTE = """[자료 없음]
   2. `추가하고 자료 올리기` (PDF·PPT·이미지 등)"""
 
 
+# 자료 없는 대화에서도 모델이 가끔 '이 강의자료에는 나오지 않습니다'류 문장을 붙인다(프롬프트로 12회 중 1~3회 남음). 그 문장만 지운다.
+_NO_MATERIAL_SENTENCE_RE = re.compile(
+    r"[^\n.!?]*(?:(?:이|제공된|업로드한) 강의자료|강의자료(?:에는|에서|에))[^\n.!?]*"
+    r"(?:나오지 않|등장하지 않|확인되지 않|없)[^\n.!?]*[.!?]?[ \t]*"
+)
+
+
+def _strip_no_material_sentence(text: str) -> str:
+    lines = []
+    for line in text.split("\n"):
+        if "강의자료" in line:
+            line = _NO_MATERIAL_SENTENCE_RE.sub("", line).rstrip()
+            if line.strip(" \t-*") == "":
+                continue
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def _agent_node(state: StudyAgentState):
     model = state["model"]
     llm = _build_model(model).bind_tools(TOOLS)
@@ -241,6 +261,8 @@ def _agent_node(state: StudyAgentState):
     system_content = f"{SYSTEM_PROMPT}\n\n{reference}" if reference else f"{SYSTEM_PROMPT}\n\n{NO_REFERENCE_NOTE}"
     messages = [SystemMessage(content=system_content), *state["messages"]]
     response = llm.invoke(messages)
+    if not reference and not response.tool_calls and isinstance(response.content, str):
+        response.content = _strip_no_material_sentence(response.content)
     return {"messages": [response], "model": model}
 
 
