@@ -550,12 +550,8 @@ export default function Summary() {
           }
         }
 
-        setSelectedMaterialIds(prev => {
-          const validPreviousIds = prev.filter(id => nextMaterials.some(material => material.id === id));
-          return validPreviousIds.length > 0
-            ? validPreviousIds
-            : latestMaterialIds(nextMaterials);
-        });
+        // 기본은 아무것도 선택하지 않는다. 요약할 자료는 사용자가 직접 고른다.
+        setSelectedMaterialIds(prev => prev.filter(id => nextMaterials.some(material => material.id === id)));
 
         // URL에서 자료 목록을 복원하거나, 자료 상세·요약 복원이 실패한 경우(자료 삭제 등)의 안전 착지.
         if (pendingViewRef.current) {
