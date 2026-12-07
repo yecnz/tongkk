@@ -28,3 +28,11 @@ def test_removes_other_phrasings():
 def test_keeps_how_to_add_material_guide():
     text = "1. Tongkk 대시보드에서 `+ 강의 추가하기`\n2. `추가하고 자료 올리기` (PDF·PPT·이미지 등)"
     assert strip(text) == text
+
+
+def test_term_format_drops_source_slot_without_material():
+    from agent import term_explanation_format as tool_fn
+    with_ref = tool_fn.func(state={"reference_context": "[원본 강의자료 본문]\n..."})
+    no_ref = tool_fn.func(state={})
+    assert "원문 내용" in with_ref
+    assert "원문 내용" not in no_ref and "근거로 본 자료: 일반 지식" in no_ref
