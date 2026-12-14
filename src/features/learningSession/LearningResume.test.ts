@@ -11,6 +11,7 @@ let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mocks.list.mockReset();
+  localStorage.clear();
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
@@ -37,4 +38,23 @@ it('keeps the dashboard entry and limits resume links to five', async () => {
   mocks.list.mockResolvedValueOnce({ sessions: Array.from({ length: 7 }, (_, index) => ({ id: String(index), material_name: `자료 ${index}`, status: 'active' })) });
   await render(); expect(container.querySelector('a')?.getAttribute('href')).toBe('/learn');
   expect(container.querySelectorAll('li')).toHaveLength(5);
+});
+
+it('dismisses a session and fills its place without changing the session', async () => {
+  const sessions = Array.from({ length: 6 }, (_, index) => ({ id: String(index), material_name: `자료 ${index}`, status: 'active', updated_at: '2026-12-14' }));
+  mocks.list.mockResolvedValue({ sessions });
+  await render('page');
+  const remove = container.querySelector<HTMLButtonElement>('button[aria-label="자료 0 이어서 학습하기에서 삭제"]')!;
+  expect(remove.closest('a')).toBeNull();
+  await act(async () => remove.click());
+  expect(container.querySelector('a[href="/learn/0"]')).toBeNull();
+  expect(container.querySelector('a[href="/learn/5"]')).toBeTruthy();
+  expect(container.querySelectorAll('li')).toHaveLength(5);
+  expect(mocks.list).toHaveBeenCalledTimes(1);
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  // A background status update must not resurrect a dismissed session.
+  sessions[0].updated_at = '2026-12-15';
+  await render('page');
+  expect(container.querySelector('a[href="/learn/0"]')).toBeNull();
 });

@@ -1,0 +1,27 @@
+.resume-dismiss-button,
+.workflow-surface button.resume-dismiss-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in srgb, var(--color-muted) 55%, var(--color-card));
+  cursor: pointer;
+  transition: color .15s, background .15s;
+}
+.resume-dismiss-button:hover,
+.workflow-surface button.resume-dismiss-button:hover {
+  color: var(--color-text-secondary);
+  background: var(--color-muted-surface);
+}
+.resume-dismiss-button:focus-visible {
+  outline: 2px solid var(--color-muted);
+  outline-offset: 2px;
+}

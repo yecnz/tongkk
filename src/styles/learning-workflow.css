@@ -32,6 +32,8 @@
 .workflow-surface.workflow-panel .workflow-preparation-toggle { width: 100%; justify-content: space-between; padding: 0; min-height: 26px; border: 0; background: transparent; color: var(--color-text-strong); font-size: 16px; font-weight: 700; }
 .workflow-briefing-list { list-style: none; padding: 0; margin: 14px 0 0; }
 .workflow-briefing-list li + li { border-top: 1px solid var(--color-border-soft); }
+.workflow-briefing-item { display: flex; align-items: center; gap: 12px; }
+.workflow-briefing-item .workflow-briefing-link { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .workflow-briefing-link { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 13px 0; color: var(--color-text); text-decoration: none; }
 .workflow-briefing-link > span:first-child { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .workflow-briefing-link strong { color: var(--color-text-strong); font-size: 14px; font-weight: 600; }
