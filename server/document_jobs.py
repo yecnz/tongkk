@@ -101,6 +101,9 @@ class DocumentJobs:
                 progress TEXT NOT NULL, result TEXT, error TEXT, created_at REAL NOT NULL,
                 updated_at REAL NOT NULL, expires_at REAL,
                 UNIQUE(owner, digest, fingerprint))""")
+            connection.execute("""CREATE TABLE IF NOT EXISTS document_job_contexts (
+                id TEXT PRIMARY KEY, owner TEXT NOT NULL, job_id TEXT NOT NULL,
+                content TEXT NOT NULL)""")
             connection.commit()
             self._ready = True
         return connection
@@ -191,6 +194,41 @@ class DocumentJobs:
             raise HTTPException(404, "분석 작업을 찾을 수 없어요.")
         return self._snapshot(row)
 
+    def attach_context(self, owner: str, job_id: str, context: dict) -> str:
+        """Bind trusted import metadata to a private job; never accept it from a client."""
+        content = json.dumps(context, ensure_ascii=False, sort_keys=True, allow_nan=False)
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if connection.execute("SELECT 1 FROM document_jobs WHERE id=? AND owner=?", (job_id, owner)).fetchone() is None:
+                raise HTTPException(404, "분석 작업을 찾을 수 없어요.")
+            existing = connection.execute("SELECT id FROM document_job_contexts WHERE owner=? AND job_id=? AND content=?",
+                                          (owner, job_id, content)).fetchone()
+            if existing:
+                return existing[0]
+            context_id = uuid.uuid4().hex
+            connection.execute("INSERT INTO document_job_contexts(id,owner,job_id,content) VALUES(?,?,?,?)",
+                               (context_id, owner, job_id, content))
+            return context_id
+
+    def get_context(self, owner: str, context_id: str) -> tuple[dict, dict]:
+        self.cleanup()
+        with self._connect() as connection:
+            row = connection.execute("""SELECT c.content,j.* FROM document_job_contexts c
+                JOIN document_jobs j ON j.id=c.job_id AND j.owner=c.owner
+                WHERE c.id=? AND c.owner=?""", (context_id, owner)).fetchone()
+        if row is None:
+            raise HTTPException(404, "가져오기 작업을 찾을 수 없어요. 자료를 다시 선택해 주세요.")
+        return json.loads(row["content"]), self._snapshot(row)
+
+    def retry_context(self, owner: str, context_id: str) -> tuple[dict, dict]:
+        context, old = self.get_context(owner, context_id)
+        snapshot = self.retry(owner, old["id"])
+        if snapshot["id"] != old["id"]:
+            with self._connect() as connection:
+                connection.execute("UPDATE document_job_contexts SET job_id=? WHERE id=? AND owner=?",
+                                   (snapshot["id"], context_id, owner))
+        return context, snapshot
+
     def retry(self, owner: str, job_id: str) -> dict[str, Any]:
         self.cleanup()
         with self._connect() as connection:
@@ -223,6 +261,7 @@ class DocumentJobs:
                                          (self.clock(),)).fetchall()
             for row in expired:
                 self._source(row["id"], row["suffix"]).unlink(missing_ok=True)
+                connection.execute("DELETE FROM document_job_contexts WHERE job_id=?", (row["id"],))
                 connection.execute("DELETE FROM document_jobs WHERE id=?", (row["id"],))
             retained = {row[0] for row in connection.execute("SELECT id FROM document_jobs")}
             # A crash between fsync and INSERT can leave an unregistered source.

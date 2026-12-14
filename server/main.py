@@ -1226,7 +1226,9 @@ async def _process_document_job(path: str, suffix: str, progress) -> dict:
     return await run_conversion("document-analysis", suffix, work)
 
 
-from document_jobs import create_document_jobs_router
+from document_jobs import DocumentJobs, create_document_jobs_router
+
+document_jobs = DocumentJobs(_process_document_job, config_fingerprint=_document_analysis_fingerprint)
 
 app.include_router(create_document_jobs_router(
     require_api_user,
@@ -1234,6 +1236,7 @@ app.include_router(create_document_jobs_router(
     validate_callback=_validate_upload_content,
     read_limit=_document_upload_limit,
     config_fingerprint=_document_analysis_fingerprint,
+    manager=document_jobs,
 ))
 
 

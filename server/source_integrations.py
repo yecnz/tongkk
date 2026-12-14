@@ -1,7 +1,6 @@
 """Read-only Drive / Notion imports. Provider content is reviewed before saving."""
 import asyncio
 import hashlib
-import io
 import os
 import re
 import secrets
@@ -10,7 +9,8 @@ from typing import Literal
 from urllib.parse import urlencode
 from uuid import UUID
 import httpx
-from fastapi import APIRouter, Depends, Query, UploadFile
+from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 from config import FRONTEND_ORIGIN
 from calendar_integration import encrypt_tokens, decrypt_tokens, token_cipher, public_connection, CalendarSyncError
@@ -25,6 +25,28 @@ NOTION_VERSION='2026-03-11'
 MIMES=['application/vnd.google-apps.document','text/plain','text/markdown','application/pdf','application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.openxmlformats-officedocument.wordprocessingml.document']
 
 def repository(): return Repository()
+def document_jobs():
+    from main import document_jobs as manager
+    return manager
+
+
+def import_snapshot(import_id, context, job):
+    return {'status': 'analyzing', 'import_id': import_id, 'course_id': context['course_id'],
+            'title': context['title'], 'job': job}
+
+
+async def enqueue_document(data, suffix, user, context):
+    from main import _validate_upload_content, _document_upload_limit
+    if len(data) > _document_upload_limit(suffix):
+        raise HTTPException(413, '문서 파일 크기가 허용 한도를 초과합니다.')
+    await run_in_threadpool(_validate_upload_content, data, suffix)
+    jobs = document_jobs()
+    job = await run_in_threadpool(jobs.create, user, data, suffix)
+    import_id = await run_in_threadpool(jobs.attach_context, user, job['id'], context)
+    jobs.schedule()
+    return import_snapshot(import_id, context, job)
+
+
 def key(provider): return provider.replace('-','_')
 def settings(provider):
     prefix='GOOGLE_DRIVE' if provider=='google-drive' else 'NOTION'
@@ -190,7 +212,7 @@ async def notion_document(api,external_id):
     if latest.get('last_edited_time') != page.get('last_edited_time') or latest.get('archived') or latest.get('in_trash'):raise ValueError('Page changed during import')
     return page_title(page),page.get('last_edited_time',''),'\n\n'.join(parts),sorted(notices)
 
-async def drive_document(api,external_id,user):
+async def drive_document(api,external_id,user,import_context=None):
     meta=(await api.request('GET','files/'+external_id,params={'fields':'id,name,mimeType,modifiedTime,size,trashed,capabilities(canDownload)'})).json()
     mime=meta['mimeType']
     if meta.get('trashed') or mime not in MIMES or not meta.get('capabilities',{}).get('canDownload',True):raise ValueError('Unsupported document')
@@ -205,17 +227,20 @@ async def drive_document(api,external_id,user):
             data.extend(chunk)
             if len(data)>10*1024*1024:raise ValueError('Document too large')
     notices=[]
-    if mime in ('application/pdf','application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.openxmlformats-officedocument.wordprocessingml.document'):
-        from main import convert_document_to_markdown
+    binary = mime in ('application/pdf','application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+    if binary:
         extension={MIMES[3]:'.pdf',MIMES[4]:'.pptx',MIMES[5]:'.docx'}[mime]
-        upload=UploadFile(file=io.BytesIO(data),filename='import'+extension)
-        try:markdown=(await convert_document_to_markdown(upload,_user={'id':user}))['markdown']
-        finally:await upload.close()
     else:
         markdown=bytes(data).decode('utf-8-sig')
         if mime.startswith('application/vnd.google-apps.'):notices.append('문서의 텍스트를 가져왔어요. 이미지와 원래 서식은 포함하지 않아요.')
     latest=(await api.request('GET','files/'+external_id,params={'fields':'modifiedTime,trashed'})).json()
     if latest.get('modifiedTime') != meta.get('modifiedTime') or latest.get('trashed'):raise ValueError('Document changed during import')
+    if binary:
+        if not import_context:
+            raise ValueError('Missing import context')
+        return await enqueue_document(bytes(data), extension, user, {**import_context,
+            'provider': 'google-drive', 'external_id': external_id, 'title': meta['name'][:1000],
+            'source_modified': meta.get('modifiedTime','')})
     return meta['name'],meta.get('modifiedTime',''),markdown,notices
 
 @router.post('/{provider}/imports')
@@ -228,11 +253,75 @@ async def import_document(provider:Provider,request:Import,auth=Depends(session_
     async def load():
         async with httpx.AsyncClient(timeout=20) as client:
             api=SourceClient(repo,provider,value,client)
-            title,modified,markdown,notices=await asyncio.wait_for(drive_document(api,request.external_id,auth[0]) if provider=='google-drive' else notion_document(api,request.external_id),timeout=120)
+            imported=await asyncio.wait_for(drive_document(api,request.external_id,auth[0],
+                {'course_id': str(request.course_id), 'connection_id': value['id'], 'revision': value['revision']})
+                if provider=='google-drive' else notion_document(api,request.external_id),timeout=120)
+        if isinstance(imported, dict):
+            return imported
+        title,modified,markdown,notices=imported
         if not markdown.strip() or len(markdown)>300000:fail('CONTENT_LIMIT','가져올 본문이 없거나 너무 길어요. 자료를 나눠서 가져와주세요.',422)
         return await repo._rpc('source_draft_create',{'p_user':auth[0],'p_connection':value['id'],'p_revision':value['revision'],'p_course':str(request.course_id),'p_external':request.external_id,'p_title':title[:1000],'p_modified':modified,'p_markdown':markdown,'p_notices':notices})
     try:return await source_error(load())
     except TimeoutError:fail('IMPORT_TIMEOUT','자료를 가져오는 시간이 초과됐어요. 더 작은 자료를 선택해주세요.',504)
+
+
+async def read_import(provider, import_id, user):
+    context, job = await run_in_threadpool(document_jobs().get_context, user, import_id)
+    if context.get('provider') != provider:
+        fail('NOT_FOUND', '가져오기 작업을 찾을 수 없어요.', 404)
+    return context, job
+
+
+@router.get('/{provider}/imports/{import_id}')
+async def import_progress(provider:Provider, import_id:str, auth=Depends(session_user)):
+    context, job = await read_import(provider, import_id, auth[0])
+    document_jobs().schedule()
+    return import_snapshot(import_id, context, job)
+
+
+async def current_import_connection(repo, user, provider, context):
+    value = await connection(repo, user, provider)
+    if value['id'] != context['connection_id'] or value['revision'] != context['revision']:
+        fail('CONNECTION_CHANGED', '서비스 연결이 바뀌었어요. 자료를 다시 선택해 주세요.', 409)
+    return value
+
+
+@router.post('/{provider}/imports/{import_id}/retry')
+async def retry_import(provider:Provider, import_id:str, auth=Depends(session_user), repo=Depends(repository)):
+    context, _ = await read_import(provider, import_id, auth[0])
+    await current_import_connection(repo, auth[0], provider, context)
+    context, job = await run_in_threadpool(document_jobs().retry_context, auth[0], import_id)
+    document_jobs().schedule()
+    return import_snapshot(import_id, context, job)
+
+
+@router.post('/{provider}/imports/{import_id}/complete')
+async def complete_import(provider:Provider, import_id:str, auth=Depends(session_user), repo=Depends(repository)):
+    context, job = await read_import(provider, import_id, auth[0])
+    value = await current_import_connection(repo, auth[0], provider, context)
+    if job['status'] != 'completed' or job.get('result', {}).get('analysis', {}).get('complete') is not True:
+        fail('ANALYSIS_INCOMPLETE', '전체 분석을 마친 뒤 저장할 수 있어요. 실패한 페이지를 다시 분석해 주세요.', 409)
+    result = job['result']
+    if result['analysis'].get('failed_pages'):
+        fail('ANALYSIS_INCOMPLETE', '실패한 페이지를 다시 분석해 주세요.', 409)
+    markdown = result['markdown']
+    if not markdown.strip() or len(markdown)>300000:
+        fail('CONTENT_LIMIT','가져올 본문이 없거나 너무 길어요. 자료를 나눠서 가져와주세요.',422)
+
+    async def save():
+        async with httpx.AsyncClient(timeout=20) as client:
+            api = SourceClient(repo, provider, value, client)
+            latest = (await api.request('GET', 'files/'+context['external_id'], params={'fields':'modifiedTime,trashed'})).json()
+        if latest.get('modifiedTime') != context['source_modified'] or latest.get('trashed'):
+            fail('SOURCE_CHANGED', '분석 중 원본이 바뀌었어요. 최신 자료를 다시 가져와 주세요.', 409)
+        notices = list(result['analysis'].get('warnings', []))
+        uncertain = result['analysis'].get('uncertain_pages', [])
+        if uncertain:
+            notices.append('판독이 불확실한 페이지: '+', '.join(map(str, uncertain))+'. 본문의 [확인 필요] 표시를 확인해 주세요.')
+        return await repo._rpc('source_draft_create', {'p_user':auth[0], 'p_connection':context['connection_id'],
+            'p_revision':context['revision'], 'p_course':context['course_id'], 'p_external':context['external_id'],
+            'p_title':context['title'], 'p_modified':context['source_modified'], 'p_markdown':markdown, 'p_notices':notices})
+    return await source_error(save())
 
 @router.post('/drafts/{draft_id}/actions')
 async def draft_action(draft_id:UUID,request:DraftAction,auth=Depends(session_user),repo=Depends(repository)):
