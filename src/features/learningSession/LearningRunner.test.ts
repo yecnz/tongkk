@@ -343,3 +343,39 @@ it.each(['첫 힌트', '설명 제출'])('does not send %s after the session unm
   expect(request.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(0);
   expect(localStorage.getItem(draftKey('user', 'session', 'item-1'))).toContain('화면을 떠나도 기기에 남겨 둘 초안');
 });
+
+it('recovers a draft conflict by fetching the latest answer while preserving local edits until the user chooses', async () => {
+  await render(state()); await type('현재 기기에서 쓴 초안');
+  const newer = structuredClone(response); newer.current!.revision = 2; newer.current!.draft = '다른 화면의 답변';
+  request.mockRejectedValueOnce(new LearningApiError('다른 화면에서 저장했어요', 409, 'DRAFT_CONFLICT'));
+  request.mockResolvedValueOnce(newer);
+  await click('첫 힌트');
+  expect(request.mock.calls.at(-1)?.[0]).toBe('/session');
+  expect(container.querySelector('textarea')?.value).toBe('현재 기기에서 쓴 초안');
+  expect(container.textContent).toContain('서버 답변: 다른 화면의 답변');
+  expect(button('설명 제출').disabled).toBe(true);
+  await type('충돌을 확인하며 수정한 초안');
+  expect(JSON.parse(localStorage.getItem(draftKey('user', 'session', 'item-1'))!).revision).toBe(1);
+  await click('현재 초안 사용');
+  request.mockImplementation(async (path: string, method: string, body: { text?: string }) => {
+    const result = structuredClone(newer); result.current!.revision = 3;
+    if (method === 'PATCH') { result.current!.draft = body.text!; Object.assign(newer, result); }
+    if (path.endsWith('/help')) result.current!.help.hint1 = '복구 뒤 확인한 힌트';
+    return result;
+  });
+  await click('첫 힌트');
+  const saves = request.mock.calls.filter(([, method]) => method === 'PATCH');
+  expect(saves.at(-1)?.[2]).toMatchObject({ expected_item_revision: 2, text: '충돌을 확인하며 수정한 초안' });
+  expect(container.textContent).toContain('복구 뒤 확인한 힌트');
+  expect(container.textContent).not.toContain('초안과 서버 답변이 다릅니다');
+});
+
+it('can use the server answer after a conflict without overwriting it with the local draft', async () => {
+  await render(state()); await type('남겨 둘 로컬 초안');
+  const newer = structuredClone(response); newer.current!.revision = 2; newer.current!.draft = '사용할 서버 답변';
+  request.mockRejectedValueOnce(new LearningApiError('충돌', 409, 'DRAFT_CONFLICT')).mockResolvedValueOnce(newer);
+  await click('첫 힌트'); await click('서버 답변 사용');
+  expect(container.querySelector('textarea')?.value).toBe('사용할 서버 답변');
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(request.mock.calls.filter(([, method]) => method === 'PATCH')).toHaveLength(1);
+});
