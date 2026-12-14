@@ -1,7 +1,8 @@
 import { useSourceCitationScope } from '../features/sources/citationContext';
 import { remarkSourceCitations } from '../features/sources/sourceNavigation';
 import { SourceCitationAnchor } from '../features/sources/SourceCitationAnchor';
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useAuth } from "../AuthContext";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -79,14 +80,27 @@ const MAX_TUTOR_IMAGES = 3;
 const TUTOR_IMAGE_MAX_DIM = 1500;
 
 // 첨부 이미지를 긴 변 기준으로 줄이고 JPEG data URL로 변환한다(전송 용량·서버 부담 절감).
-const fileToResizedDataUrl = (file: File): Promise<string> =>
+const fileToResizedDataUrl = (file: File, signal: AbortSignal): Promise<string> =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error("이미지를 읽지 못했습니다."));
+    let img: HTMLImageElement | null = null;
+    const cleanup = () => signal.removeEventListener("abort", abort);
+    const fail = (error: Error) => { cleanup(); reject(error); };
+    const abort = () => {
+      reader.onload = null;
+      reader.onerror = null;
+      if (reader.readyState === FileReader.LOADING) reader.abort();
+      if (img) { img.onload = null; img.onerror = null; img.src = ""; }
+      fail(new DOMException("Aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) { abort(); return; }
+    reader.onerror = () => fail(new Error("이미지를 읽지 못했습니다."));
     reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("이미지를 불러오지 못했습니다."));
+      img = new Image();
+      img.onerror = () => fail(new Error("이미지를 불러오지 못했습니다."));
       img.onload = () => {
+        if (!img || signal.aborted) return;
         const scale = Math.min(1, TUTOR_IMAGE_MAX_DIM / Math.max(img.width, img.height));
         const w = Math.max(1, Math.round(img.width * scale));
         const h = Math.max(1, Math.round(img.height * scale));
@@ -95,10 +109,11 @@ const fileToResizedDataUrl = (file: File): Promise<string> =>
         canvas.height = h;
         const ctx = canvas.getContext("2d");
         if (!ctx) {
-          reject(new Error("이미지 변환에 실패했습니다."));
+          fail(new Error("이미지 변환에 실패했습니다."));
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
+        cleanup();
         resolve(canvas.toDataURL("image/jpeg", 0.85));
       };
       img.src = reader.result as string;
@@ -214,11 +229,33 @@ export const AITutorDrawer = ({
   expanded,
   onExpandedChange,
 }: AITutorDrawerProps) => {
+  const { user } = useAuth();
+  const context = useMemo(() => ({ owner: user?.id, summaryId, materialId, threadId, contextMarkdown,
+    sourceMarkdown, sourcePages, courseId: scope?.courseId, scopedMaterialId: scope?.materialId,
+    sourceHash: scope?.sourceHash, resetHistory }), [user?.id, summaryId, materialId, threadId, contextMarkdown,
+    sourceMarkdown, sourcePages, scope?.courseId, scope?.materialId, scope?.sourceHash, resetHistory]);
+  const contextRef = useRef(context);
+  contextRef.current = context;
+  const epochRef = useRef(0);
+  const requestRef = useRef<AbortController | null>(null);
+  const attachmentAbortRef = useRef(new AbortController());
+  const captureContext = useCallback(() => {
+    const epoch = epochRef.current;
+    return () => contextRef.current === context && epochRef.current === epoch;
+  }, [context]);
+  const invalidateConversation = useCallback(() => {
+    epochRef.current += 1;
+    requestRef.current?.abort();
+    requestRef.current = null;
+    attachmentAbortRef.current.abort();
+    attachmentAbortRef.current = new AbortController();
+  }, []);
   const [internalOpen, setInternalOpen] = useState(false);
   const [localThreadId, setLocalThreadId] = useState(threadId);
   const [agentInput, setAgentInput] = useState("");
   // 핸드오프(퀴즈 오답 복습 등)로 전달된 첫 질문. 대화 기록 로딩이 끝나는 대로 자동 전송한다.
   const [autoSendQuestion, setAutoSendQuestion] = useState("");
+  const autoSendContextRef = useRef(context);
   const [agentMessages, setAgentMessages] = useState<AgentMessage[]>([]);
   const [chatSessions, setChatSessions] = useState<SummaryChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -260,6 +297,8 @@ export const AITutorDrawer = ({
   };
 
   const addImageFiles = useCallback(async (files: File[]) => {
+    const current = captureContext();
+    const signal = attachmentAbortRef.current.signal;
     const imageFiles = files.filter(file => file.type.startsWith("image/"));
     if (imageFiles.length === 0) return;
     setAgentError("");
@@ -270,15 +309,16 @@ export const AITutorDrawer = ({
     }
     try {
       const picked = imageFiles.slice(0, remaining);
-      const dataUrls = await Promise.all(picked.map(fileToResizedDataUrl));
+      const dataUrls = await Promise.all(picked.map(file => fileToResizedDataUrl(file, signal)));
+      if (!current()) return;
       setAttachedImages(prev => [...prev, ...dataUrls].slice(0, MAX_TUTOR_IMAGES));
       if (imageFiles.length > remaining) {
         setAgentError(`이미지는 최대 ${MAX_TUTOR_IMAGES}장까지 첨부할 수 있습니다.`);
       }
     } catch (err) {
-      setAgentError(err instanceof Error ? err.message : "이미지 첨부에 실패했습니다.");
+      if (current()) setAgentError(err instanceof Error ? err.message : "이미지 첨부에 실패했습니다.");
     }
-  }, [attachedImages.length]);
+  }, [attachedImages.length, captureContext]);
 
   const removeAttachedImage = (index: number) =>
     setAttachedImages(prev => prev.filter((_, i) => i !== index));
@@ -299,12 +339,18 @@ export const AITutorDrawer = ({
 
   const refreshChatSessions = useCallback(async () => {
     if (!canPersistChat) return;
+    const current = captureContext();
     const sessions = await loadSummaryChatSessions({ summaryId, materialId, courseId: scope?.courseId, sourceHash: scope?.sourceHash });
-    setChatSessions(sessions);
-  }, [canPersistChat, summaryId, materialId, scope?.courseId, scope?.sourceHash]);
+    if (current()) setChatSessions(sessions);
+  }, [canPersistChat, summaryId, materialId, scope?.courseId, scope?.sourceHash, captureContext]);
 
   useEffect(() => {
     let ignore = false;
+    invalidateConversation();
+    const current = captureContext();
+    const active = () => !ignore && current();
+    setAgentLoading(false);
+    setSessionMenuOpen(false);
     setLocalThreadId(threadId);
     setAgentInput("");
     setAttachedImages([]);
@@ -323,13 +369,14 @@ export const AITutorDrawer = ({
       setChatLoading(false);
       return () => {
         ignore = true;
+        invalidateConversation();
       };
     }
 
     setChatLoading(true);
     loadSummaryChatSessions({ summaryId, materialId, courseId: scope?.courseId, sourceHash: scope?.sourceHash })
       .then(sessions => {
-        if (ignore) return;
+        if (!active()) return;
         setChatSessions(sessions);
         const firstSession = sessions[0];
         if (!firstSession) {
@@ -339,26 +386,27 @@ export const AITutorDrawer = ({
 
         setActiveSessionId(firstSession.id);
         return loadSummaryChatMessages(firstSession.id).then(messages => {
-          if (!ignore) setAgentMessages(messages);
+          if (active()) setAgentMessages(messages);
         });
       })
       .catch(err => {
-        if (!ignore) {
+        if (active()) {
           setAgentMessages([]);
           setAgentError(err instanceof Error ? err.message : "AI 튜터 대화 불러오기 실패");
         }
       })
       .finally(() => {
-        if (!ignore) {
+        if (active()) {
           setChatLoading(false);
-          requestAnimationFrame(() => scrollToBottom());
+          requestAnimationFrame(() => { if (active()) scrollToBottom(); });
         }
       });
 
     return () => {
       ignore = true;
+      invalidateConversation();
     };
-  }, [summaryId, materialId, threadId, contextMarkdown, resetHistory, canPersistChat, scope?.courseId, scope?.sourceHash]);
+  }, [summaryId, materialId, threadId, contextMarkdown, resetHistory, canPersistChat, scope?.courseId, scope?.sourceHash, captureContext, invalidateConversation]);
 
   useEffect(() => {
     if (skipNextScrollRef.current) {
@@ -381,6 +429,7 @@ export const AITutorDrawer = ({
     setOpen(true);
     // 입력창에 채워두면 로딩 중에도 질문이 보이고, 로딩이 끝나면 아래 이펙트가 자동 전송한다.
     setAgentInput(question);
+    autoSendContextRef.current = contextRef.current;
     setAutoSendQuestion(question);
     onInitialQuestionConsumed?.();
   }, [initialQuestion, canUseAgent, setOpen, onInitialQuestionConsumed]);
@@ -396,7 +445,10 @@ export const AITutorDrawer = ({
     // 드래그 질문은 현재 화면(분할/확대) 그대로 두고 입력창만 채운다. 강제로 확대하지 않는다.
     setOpen(true);
     setAgentInput(text);
+    const scheduledContext = contextRef.current;
+    const scheduledEpoch = epochRef.current;
     requestAnimationFrame(() => {
+      if (contextRef.current !== scheduledContext || epochRef.current !== scheduledEpoch) return;
       const el = agentInputRef.current;
       if (el) {
         // preventScroll: 입력창에 포커스해도 페이지가 입력창 위치로 스크롤되지 않게 한다.
@@ -412,6 +464,8 @@ export const AITutorDrawer = ({
 
   const startNewConversation = async () => {
     if (chatLoading || agentLoading) return;
+    invalidateConversation();
+    const current = captureContext();
     setActiveSessionId(null);
     setAgentMessages([]);
     setLocalThreadId("");
@@ -426,14 +480,16 @@ export const AITutorDrawer = ({
     try {
       await refreshChatSessions();
     } catch (err) {
-      setAgentError(err instanceof Error ? err.message : "AI 튜터 대화 목록을 불러오지 못했습니다.");
+      if (current()) setAgentError(err instanceof Error ? err.message : "AI 튜터 대화 목록을 불러오지 못했습니다.");
     } finally {
-      setChatLoading(false);
+      if (current()) setChatLoading(false);
     }
   };
 
   const openChatSession = async (sessionId: string) => {
     if (sessionId === activeSessionId || chatLoading || agentLoading) return;
+    invalidateConversation();
+    const current = captureContext();
 
     setActiveSessionId(sessionId);
     setAgentMessages([]);
@@ -446,18 +502,22 @@ export const AITutorDrawer = ({
 
     try {
       const messages = await loadSummaryChatMessages(sessionId);
+      if (!current()) return;
       setAgentMessages(messages);
-      requestAnimationFrame(() => scrollToBottom());
+      requestAnimationFrame(() => { if (current()) scrollToBottom(); });
     } catch (err) {
-      setAgentError(err instanceof Error ? err.message : "AI 튜터 대화 불러오기 실패");
+      if (current()) setAgentError(err instanceof Error ? err.message : "AI 튜터 대화 불러오기 실패");
     } finally {
-      setChatLoading(false);
+      if (current()) setChatLoading(false);
     }
   };
 
   const sendAgentQuestion = async (question: string, images: string[] = []) => {
     const content = question.trim();
-    if ((!content && images.length === 0) || !canUseAgent || chatLoading || agentLoading) return;
+    if ((!content && images.length === 0) || !canUseAgent || chatLoading || agentLoading || requestRef.current) return;
+    const current = captureContext();
+    const controller = new AbortController();
+    requestRef.current = controller;
 
     setOpen(true);
     const userMessage: AgentMessage = images.length ? { role: "user", content, images } : { role: "user", content };
@@ -475,11 +535,13 @@ export const AITutorDrawer = ({
       if (!sessionId && canPersistChat) {
         try {
           const createdSession = await createSummaryChatSession(chatTarget, createSummaryChatTitle(content));
+          if (!current()) return;
           sessionId = createdSession.id;
           setActiveSessionId(createdSession.id);
           setChatSessions(prev => [createdSession, ...prev]);
           setSessionMenuOpen(false);
         } catch (err) {
+          if (!current()) return;
           persistenceError = err instanceof Error ? err.message : "AI 튜터 대화 세션 생성 실패";
         }
       }
@@ -487,7 +549,9 @@ export const AITutorDrawer = ({
       if (sessionId) {
         try {
           await saveSummaryChatMessage(sessionId, chatTarget, userMessage);
+          if (!current()) return;
         } catch (err) {
+          if (!current()) return;
           persistenceError = err instanceof Error ? err.message : "AI 튜터 대화 저장 실패";
         }
       }
@@ -498,44 +562,49 @@ export const AITutorDrawer = ({
       const sendableHistory = nextMessages.filter(
         m => m.content.trim().length > 0 || (m.images?.length ?? 0) > 0,
       );
-      const sendFullHistory = () => sendAgentMessage("", sendableHistory, contextMarkdown, sourceMarkdown, sourcePages, scope);
+      if (!current()) return;
+      const sendFullHistory = () => sendAgentMessage("", sendableHistory, contextMarkdown, sourceMarkdown, sourcePages, scope, controller.signal);
       const response = localThreadId && !scope
-        ? await sendAgentMessage(localThreadId, [userMessage]).catch(err => {
+        ? await sendAgentMessage(localThreadId, [userMessage], undefined, undefined, undefined, undefined, controller.signal).catch(err => {
           // 서버 재시작으로 대화 상태가 사라졌으면 자료와 지금까지의 대화를 다시 보내 이어간다.
-          if (err instanceof AgentThreadExpiredError) return sendFullHistory();
+          if (current() && err instanceof AgentThreadExpiredError) return sendFullHistory();
           throw err;
         })
         : await sendFullHistory();
+      if (!current()) return;
       const assistantMessage: AgentMessage = { role: "assistant", content: response.result };
       setLocalThreadId(response.threadId);
       setAgentMessages(prev => [...prev, assistantMessage]);
       if (sessionId) {
         try {
           await saveSummaryChatMessage(sessionId, chatTarget, assistantMessage);
+          if (!current()) return;
           const updatedAt = Date.now();
           setChatSessions(prev => prev.map(session =>
             session.id === sessionId ? { ...session, updatedAt } : session
           ).sort((a, b) => b.updatedAt - a.updatedAt));
         } catch (err) {
+          if (!current()) return;
           persistenceError = err instanceof Error ? err.message : "AI 튜터 대화 저장 실패";
         }
       }
       if (persistenceError) setAgentError(`대화 저장 실패: ${persistenceError}`);
     } catch (err) {
-      setAgentError(err instanceof Error ? err.message : "Agent 요청 실패");
+      if (current()) setAgentError(err instanceof Error ? err.message : "Agent 요청 실패");
     } finally {
-      setAgentLoading(false);
+      if (requestRef.current === controller) requestRef.current = null;
+      if (current()) setAgentLoading(false);
     }
   };
 
   // 핸드오프로 전달된 첫 질문은 대화 기록 로딩이 끝나고 튜터를 쓸 수 있게 되면 자동 전송한다.
   useEffect(() => {
-    if (!autoSendQuestion || !canUseAgent || chatLoading || agentLoading) return;
+    if (!autoSendQuestion || autoSendContextRef.current !== context || !canUseAgent || chatLoading || agentLoading) return;
     const question = autoSendQuestion;
     setAutoSendQuestion("");
     void sendAgentQuestion(question);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoSendQuestion, canUseAgent, chatLoading, agentLoading]);
+  }, [autoSendQuestion, canUseAgent, chatLoading, agentLoading, context]);
 
   const handleSubmit = async () => {
     await sendAgentQuestion(agentInput, attachedImages);
