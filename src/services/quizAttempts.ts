@@ -124,16 +124,25 @@ export async function loadAllQuizAttemptsFromServer(
 export async function saveQuizAttemptToServer(
   course: string,
   attempt: Omit<SavedQuizAttempt, 'id' | 'createdAt'>,
+  identity: { id: string; userId: string },
 ): Promise<SavedQuizAttempt> {
+  const user = await requireSupabaseUser();
+  if (user.id !== identity.userId) throw new Error('계정이 변경되어 풀이를 저장하지 않았습니다.');
   const courseId = await getCourseId(course);
   if (!courseId) {
     throw new Error('과목을 찾을 수 없습니다.');
   }
 
-  const user = await requireSupabaseUser();
+  if ((await requireSupabaseUser()).id !== identity.userId) {
+    throw new Error('계정이 변경되어 풀이를 저장하지 않았습니다.');
+  }
+  // The browser reserves this UUID when the attempt starts and retains it in its
+  // recovery draft. A lost response may retry the insert, but never create a new
+  // attempt or overwrite the first completed result.
   const { data, error } = await supabase
     .from('quiz_attempts')
-    .insert({
+    .upsert({
+      id: identity.id,
       course_id: courseId,
       user_id: user.id,
       quiz_set_id: attempt.quizSetId,
@@ -147,10 +156,15 @@ export async function saveQuizAttemptToServer(
       duration_seconds: attempt.durationSeconds,
       timed_out: attempt.timedOut,
       material_ids: attempt.materialIds,
-    })
+    }, { onConflict: 'id', ignoreDuplicates: true })
     .select('id, quiz_set_id, difficulty, question_type, count, correct_count, score_percent, weak_topics, answers, duration_seconds, timed_out, material_ids, created_at')
-    .single();
+    .maybeSingle();
 
   if (error) throw new Error(formatSupabaseError(error));
-  return toSavedQuizAttempt(data);
+  if (data) return toSavedQuizAttempt(data);
+  const { data: existing, error: readError } = await supabase.from('quiz_attempts')
+    .select('id, quiz_set_id, difficulty, question_type, count, correct_count, score_percent, weak_topics, answers, duration_seconds, timed_out, material_ids, created_at')
+    .eq('id', identity.id).eq('user_id', identity.userId).eq('course_id', courseId).single();
+  if (readError) throw new Error(formatSupabaseError(readError));
+  return toSavedQuizAttempt(existing);
 }

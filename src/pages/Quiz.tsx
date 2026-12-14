@@ -6,6 +6,7 @@ import { Navigate, useNavigate, useLocation } from "react-router-dom";
 import { PINK, CYAN, CARD_BACKGROUND, PAGE_BACKGROUND, BORDER_COLOR, MUTED_SURFACE, pageRoutes, SidebarIcon, Sidebar, Card, type PageRouteLabel, useSidebarOpen } from "../common";
 import { useTutorial } from "../TutorialContext";
 import { TutorialHelpButton } from "../components/TutorialHelpButton";
+import ModalDialog from "../components/ModalDialog";
 import { hasPageMarkers } from "../utils/pageMarkers";
 import {
   generateQuiz,
@@ -35,7 +36,7 @@ import {
 import { inferWeakTopicFromQuestion } from "../services/statsHelpers";
 import { isShortAnswerCorrect } from "../services/answerMatch";
 import { saveResumePoint } from "../services/dashboardState";
-import { readPrivateSessionDraft, writePrivateSessionDraft } from "../services/privateSession";
+import { clearQuizDraft, collectQuizAnswers, quizQuestionKey, readQuizDraft, writeQuizDraft, type QuizDraft } from "../services/quizProgress";
 import {
   getFileMaterialId,
   appendCourseMaterials,
@@ -44,7 +45,7 @@ import {
   type CourseMaterial,
 } from "../services/materials";
 
-type QuizView = "courseList" | "materialList" | "courseDetail" | "generating" | "quiz" | "result";
+type QuizView = "courseList" | "materialList" | "courseDetail" | "generating" | "quiz" | "finishing" | "result";
 type QuizSource = "raw" | SummaryTemplate;
 type QuizLocationState = {
   course?: string;
@@ -65,52 +66,6 @@ const sourceLabels: Record<string, string> = {
   LECTURE_NOTE: "강의 노트",
   MINDMAP: "마인드맵",
   CHEAT_SHEET: "치트시트",
-};
-
-// 풀이 중 새로고침·이탈로 답안이 날아가지 않도록 진행 상태를 세션에 스냅샷한다.
-// 과목 설정 화면에서 "이어서 풀기" 배너로 복구하며, 제출(결과 진입) 시 지운다.
-type QuizDraft = {
-  userId: string;
-  course: string;
-  quizzes: QuizQuestion[];
-  current: number;
-  answers: Record<number, number | string>;
-  subjectiveGrades: Record<number, SubjectiveGradeResult>;
-  questionType: QuizQuestionType;
-  difficulty: QuizDifficulty;
-  examMode: boolean;
-  remainingSeconds: number | null;
-  quizStartedAt: number | null;
-  openedQuizTitle: string;
-  activeQuizSetId: string | null;
-  selectedMaterialIds: string[];
-  savedAt: number;
-};
-
-const QUIZ_DRAFT_KEY = "tongkk:quizDraft";
-const QUIZ_DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-
-const readQuizDraft = (userId?: string): QuizDraft | null => {
-  try {
-    const draft = readPrivateSessionDraft<QuizDraft>(QUIZ_DRAFT_KEY, userId);
-    if (!draft?.course || !Array.isArray(draft.quizzes) || draft.quizzes.length === 0) return null;
-    if (Date.now() - (draft.savedAt || 0) > QUIZ_DRAFT_MAX_AGE_MS) return null;
-    return draft;
-  } catch {
-    return null;
-  }
-};
-
-const writeQuizDraft = (draft: QuizDraft) => {
-  writePrivateSessionDraft(QUIZ_DRAFT_KEY, draft);
-};
-
-const clearQuizDraft = () => {
-  try {
-    sessionStorage.removeItem(QUIZ_DRAFT_KEY);
-  } catch {
-    // ignore
-  }
 };
 
 const isSupportedDocumentFile = (file: File) =>
@@ -242,13 +197,14 @@ export default function Quiz() {
   const location = useLocation();
   const { user } = useAuth();
   const { maybeShow: maybeShowTutorial, activeKey: activeTutorialKey } = useTutorial();
+  const [initialDraft] = useState(() => readQuizDraft(user?.id));
   const reviewState = location.state as QuizLocationState;
   const reviewQuestions = reviewState?.reviewQuestions || null;
-  const hasReviewQuestions = Boolean(reviewQuestions && reviewQuestions.length > 0);
+  const hasReviewQuestions = Boolean(reviewQuestions && reviewQuestions.length > 0 && !initialDraft);
   const reviewActiveRef = useRef(hasReviewQuestions);
   const [sidebar, setSidebar] = useSidebarOpen();
   // 단독 진입(사이드바)이 사라져, 대시보드 모달 핸드오프(state.course)로만 들어온다.
-  const initialHandoffCourse = hasReviewQuestions ? "" : (reviewState?.course || reviewState?.selectedCourse || "");
+  const initialHandoffCourse = hasReviewQuestions ? "" : (reviewState?.course || reviewState?.selectedCourse || initialDraft?.course || "");
   const [view, setView] = useState<QuizView>(hasReviewQuestions ? "quiz" : (initialHandoffCourse ? "courseDetail" : "courseList"));
 
   // 과목 및 설정
@@ -312,7 +268,12 @@ export default function Quiz() {
   const [quizzes, setQuizzes] = useState<QuizQuestion[]>(() => hasReviewQuestions && reviewQuestions ? shuffleQuizOptions(reviewQuestions) : []);
   const [current, setCurrent] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number | string>>({});
-  const [shortAnswerInput, setShortAnswerInput] = useState("");
+  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
+  const shortAnswerInput = quizzes[current] ? answerDrafts[quizQuestionKey(quizzes[current], current)] || "" : "";
+  const editAnswerDraft = (value: string) => {
+    const question = quizzes[current];
+    if (question) setAnswerDrafts(previous => ({ ...previous, [quizQuestionKey(question, current)]: value }));
+  };
   const [subjectiveGrades, setSubjectiveGrades] = useState<Record<number, SubjectiveGradeResult>>({});
   const [grading, setGrading] = useState(false);
   const [showExplanation, setShowExplanation] = useState(false);
@@ -324,6 +285,24 @@ export default function Quiz() {
   const [timedOut, setTimedOut] = useState(false);
   const [attemptSavedKey, setAttemptSavedKey] = useState("");
   const [attemptSaveNotice, setAttemptSaveNotice] = useState("");
+  const [attemptId, setAttemptId] = useState<string>(() => crypto.randomUUID());
+  const currentAttemptId = useRef(attemptId);
+  useLayoutEffect(() => { currentAttemptId.current = attemptId; }, [attemptId]);
+  const [finishedAt, setFinishedAt] = useState<number | null>(null);
+  const [attemptSaving, setAttemptSaving] = useState(false);
+  const [saveRetry, setSaveRetry] = useState(0);
+  const [finalizeRun, setFinalizeRun] = useState(0);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
+  const completedGrades = useRef(new Map<string, SubjectiveGradeResult>());
+  const pendingGrades = useRef(new Map<string, { promise: Promise<boolean>; controller: AbortController }>());
+  const lastFinalizeRun = useRef(0);
+  const lastSaveRequest = useRef("");
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    const requests = pendingGrades.current;
+    return () => { alive.current = false; for (const request of requests.values()) request.controller.abort(); };
+  }, []);
   const [reviewAttempt, setReviewAttempt] = useState<SavedQuizAttempt | null>(null);
   // 결과 화면의 '오답 복습'에서 특정 문항을 눌러 정답·오답이 표시된 풀이 화면을 다시 보는 읽기 전용 모드.
   const [reviewMode, setReviewMode] = useState(false);
@@ -331,7 +310,7 @@ export default function Quiz() {
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState("");
   // 이어 풀 수 있는 풀이 스냅샷(과목 설정 화면 배너로 노출).
-  const [resumableDraft, setResumableDraft] = useState<QuizDraft | null>(() => readQuizDraft(user?.id));
+  const [resumableDraft, setResumableDraft] = useState<QuizDraft | null>(initialDraft);
   // 이어풀기 직후 과목 데이터 로드가 늦게 끝나도 복원된 풀이 상태를 덮어쓰지 않게 하는 가드.
   const resumedDraftRef = useRef(false);
 
@@ -460,7 +439,9 @@ export default function Quiz() {
           setQuizzes(shuffledQuestions);
           setCurrent(0);
           setAnswers(restored?.answers || {});
-          setShortAnswerInput("");
+          setAnswerDrafts({});
+          setAttemptId(crypto.randomUUID());
+          setFinishedAt(null);
           setShowExplanation(false);
           setOpenedQuizTitle(savedQuizSet.title);
           setActiveQuizSetId(savedQuizSet.id);
@@ -514,28 +495,35 @@ export default function Quiz() {
   // 퀴즈 풀이/생성 중 브라우저 이탈 방지
   useEffect(() => {
     // 복습(읽기 전용) 화면은 잃을 진행 상태가 없으므로 이탈 경고에서 제외한다.
-    if ((view !== "quiz" && view !== "generating") || reviewMode) return;
+    if (!(view === "quiz" || view === "generating" || view === "finishing"
+      || (view === "result" && attemptSavedKey !== attemptId && !reviewAttempt)) || reviewMode) return;
     const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
-  }, [view, reviewMode]);
+  }, [view, reviewMode, attemptSavedKey, attemptId, reviewAttempt]);
 
-  // 풀이 진행 상태를 세션에 스냅샷 — 새로고침·이탈 후 "이어서 풀기"로 복구한다.
-  // 오답 다시 풀기(reviewActiveRef)는 원본 문항이 오답 노트에 남아 있어 제외한다.
+  // Keep answers, unfinished text and finalization until the server acknowledges
+  // this attempt. A failed/ambiguous save survives a reload with the same UUID.
   useEffect(() => {
-    if (!user || view !== "quiz" || reviewMode || reviewActiveRef.current || quizzes.length === 0 || !selectedCourse) return;
+    if (!user || !['quiz', 'finishing', 'result'].includes(view) || reviewMode || reviewAttempt
+      || attemptSavedKey === attemptId || quizzes.length === 0 || !selectedCourse) return;
     writeQuizDraft({
       userId: user.id,
       course: selectedCourse,
+      attemptId,
+      phase: view as QuizDraft['phase'],
       quizzes,
       current,
       answers,
+      answerDrafts,
       subjectiveGrades,
       questionType,
       difficulty,
       examMode,
       remainingSeconds,
       quizStartedAt,
+      finishedAt,
+      timedOut,
       openedQuizTitle,
       activeQuizSetId,
       selectedMaterialIds,
@@ -544,14 +532,8 @@ export default function Quiz() {
   }, [
     user, view, reviewMode, quizzes, current, answers, subjectiveGrades, questionType, difficulty,
     examMode, remainingSeconds, quizStartedAt, openedQuizTitle, activeQuizSetId, selectedMaterialIds, selectedCourse,
+    answerDrafts, attemptId, finishedAt, timedOut, attemptSavedKey, reviewAttempt,
   ]);
-
-  // 결과 화면에 도달하면 풀이가 끝난 것이므로 스냅샷을 지운다.
-  useEffect(() => {
-    if (view !== "result") return;
-    clearQuizDraft();
-    setResumableDraft(null);
-  }, [view]);
 
   // 대시보드 "이어서 하기"용. 과목 화면으로 돌아오면 같은 탭에서는 "이어서 풀기"로 이어진다.
   // ponytail: 풀이 진행(문항·답)은 sessionStorage 초안에만 있어 다른 기기에선 과목 화면까지만 복귀.
@@ -570,12 +552,16 @@ export default function Quiz() {
   // 과목 설정 화면의 "이어서 풀기" — 스냅샷 상태를 그대로 복원해 풀이 화면으로 진입한다.
   const resumeDraft = () => {
     const draft = resumableDraft;
-    if (!draft || draft.userId !== user?.id || draft.course !== selectedCourse) return;
+    if (!draft || draft.userId !== user?.id) return;
     resumedDraftRef.current = true;
+    setSelectedCourse(draft.course);
     const safeCurrent = Math.min(Math.max(draft.current, 0), draft.quizzes.length - 1);
     setQuizzes(draft.quizzes);
     setCurrent(safeCurrent);
     setAnswers(draft.answers || {});
+    setAnswerDrafts(draft.answerDrafts);
+    setAttemptId(draft.attemptId);
+    setFinishedAt(draft.finishedAt);
     setSubjectiveGrades(draft.subjectiveGrades || {});
     setQuestionType(draft.questionType);
     setDifficulty(draft.difficulty);
@@ -585,21 +571,34 @@ export default function Quiz() {
     setOpenedQuizTitle(draft.openedQuizTitle);
     setActiveQuizSetId(draft.activeQuizSetId);
     if (draft.selectedMaterialIds.length > 0) setSelectedMaterialIds(draft.selectedMaterialIds);
-    setShortAnswerInput("");
     setShowExplanation(draft.answers?.[safeCurrent] !== undefined && !draft.examMode);
-    setTimedOut(false);
+    setTimedOut(draft.timedOut);
     setAttemptSavedKey("");
     setAttemptSaveNotice("");
+    setSaveRetry(previous => previous + 1);
     setReviewAttempt(null);
     setReviewMode(false);
     setError(null);
     setResumableDraft(null);
-    setView("quiz");
+    setView(draft.phase);
+    if (draft.phase === 'finishing') setFinalizeRun(previous => previous + 1);
   };
 
   const dismissDraft = () => {
-    clearQuizDraft();
+    clearQuizDraft(user?.id, resumableDraft?.attemptId);
     setResumableDraft(null);
+    // An explicit review handoff may have yielded to an unfinished draft on
+    // reload. Discarding that draft still lets the requested review start.
+    if (reviewQuestions?.length) {
+      reviewActiveRef.current = true;
+      setQuizzes(shuffleQuizOptions(reviewQuestions));
+      setAnswers({}); setAnswerDrafts({}); setSubjectiveGrades({});
+      setCurrent(0); setAttemptId(crypto.randomUUID()); setFinishedAt(null);
+      setQuizStartedAt(Date.now()); setTimedOut(false); setRemainingSeconds(null);
+      setAttemptSavedKey(''); setReviewAttempt(null); setReviewMode(false);
+      setOpenedQuizTitle(reviewState?.reviewTitle || '오답 다시 풀기');
+      setView('quiz');
+    }
   };
 
   const handleCourseBack = () => {
@@ -900,7 +899,9 @@ export default function Quiz() {
       setActiveQuizSetId(savedQuizSet.id);
       setCurrent(0);
       setAnswers({});
-      setShortAnswerInput("");
+      setAnswerDrafts({});
+      setAttemptId(crypto.randomUUID());
+      setFinishedAt(null);
       setSubjectiveGrades({});
       setShowExplanation(false);
       setRemainingSeconds(examMode ? examMinutes * 60 : null);
@@ -932,70 +933,110 @@ export default function Quiz() {
     setShowExplanation(!examMode);
   };
 
-  const submitShortAnswer = () => {
+  const submitShortAnswer = useCallback(() => {
     const value = shortAnswerInput.trim();
     if (!value || answers[current] !== undefined) return;
     setAnswers({ ...answers, [current]: value });
     setShowExplanation(!examMode);
-  };
+  }, [shortAnswerInput, answers, current, examMode]);
 
-  const submitSubjectiveAnswer = async () => {
-    const value = shortAnswerInput.trim();
-    const currentQuiz = quizzes[current];
-    if (!value || answers[current] !== undefined || !currentQuiz) return;
+  const gradingMarkdown = buildMaterialSourceMarkdown(selectedMaterials);
+  const gradeAnswer = useCallback(async (index: number, value: string): Promise<boolean> => {
+    const key = `${attemptId}:${index}`;
+    if (subjectiveGrades[index] || completedGrades.current.has(key)) return true;
+    const pending = pendingGrades.current.get(key);
+    if (pending) return pending.promise;
+    const question = quizzes[index];
+    if (!question) return false;
+    const controller = new AbortController();
     setGrading(true);
     setError(null);
-    try {
-      const grade = await gradeSubjectiveAnswer(
-        currentQuiz.question,
-        currentQuiz.answerText || currentQuiz.explanation,
-        value,
-        buildMaterialSourceMarkdown(selectedMaterials),
-      );
-      setAnswers(prev => ({ ...prev, [current]: value }));
-      setSubjectiveGrades(prev => ({ ...prev, [current]: grade }));
-      setShowExplanation(!examMode);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "주관식 채점에 실패했습니다.");
-    } finally {
-      setGrading(false);
-    }
+    const promise = (async () => {
+      try {
+        const grade = await gradeSubjectiveAnswer(question.question, question.answerText || question.explanation,
+          value, gradingMarkdown, controller.signal);
+        if (!alive.current || controller.signal.aborted || currentAttemptId.current !== attemptId) return false;
+        completedGrades.current.set(key, grade);
+        setSubjectiveGrades(previous => ({ ...previous, [index]: grade }));
+        return true;
+      } catch (err) {
+        if (alive.current && !controller.signal.aborted && currentAttemptId.current === attemptId) {
+          setError(err instanceof Error ? err.message : "주관식 채점에 실패했습니다. 답안은 보관했습니다.");
+        }
+        return false;
+      } finally {
+        pendingGrades.current.delete(key);
+        if (alive.current && currentAttemptId.current === attemptId) setGrading(pendingGrades.current.size > 0);
+      }
+    })();
+    pendingGrades.current.set(key, { promise, controller });
+    return promise;
+  }, [attemptId, subjectiveGrades, quizzes, gradingMarkdown]);
+
+  const submitSubjectiveAnswer = async () => {
+    const value = typeof answers[current] === 'string' ? String(answers[current]) : shortAnswerInput.trim();
+    if (!value || subjectiveGrades[current] || !quizzes[current]) return;
+    // Preserve the answer before starting any network work. A failed grade is
+    // retryable and must not turn this submitted text into an unanswered item.
+    setAnswers(previous => ({ ...previous, [current]: value }));
+    setShowExplanation(!examMode);
+    await gradeAnswer(current, value);
   };
+
+  const finishQuiz = useCallback((timeout = false) => {
+    setAnswers(collectQuizAnswers(quizzes, questionType, answers, answerDrafts));
+    setFinishedAt(previous => previous ?? Date.now());
+    setTimedOut(timeout);
+    setConfirmSubmit(false);
+    setView('finishing');
+    setFinalizeRun(previous => previous + 1);
+  }, [quizzes, questionType, answers, answerDrafts]);
+
+  useEffect(() => {
+    if (view !== 'finishing' || finalizeRun === lastFinalizeRun.current) return;
+    lastFinalizeRun.current = finalizeRun;
+    void (async () => {
+      // Reuse any already-running grade, then grade remaining answers in order.
+      // Result persistence starts only after every submitted answer is graded.
+      for (let index = 0; index < quizzes.length; index++) {
+        const answer = answers[index];
+        if ((quizzes[index].type || questionType) === '주관식' && typeof answer === 'string') {
+          if (!await gradeAnswer(index, answer)) return;
+        }
+      }
+      if (alive.current) setView('result');
+    })();
+  }, [view, finalizeRun, quizzes, questionType, answers, gradeAnswer]);
+
+  const goToQuestion = useCallback((index: number) => {
+    if (index < 0 || index >= quizzes.length) return;
+    setCurrent(index);
+    setShowExplanation(reviewMode || (answers[index] !== undefined && !examMode));
+  }, [quizzes.length, reviewMode, answers, examMode]);
 
   // 활성 풀이: 미응답 상태로 다음으로 넘어가려 하면 한 번 경고하고, 확인하면 이동한다.
   // (다음 버튼·→ 방향키·단답형 Enter 이동 모두 이 경로를 거치므로, 안 푼 채 건너뛰면 항상 경고가 뜬다.)
-  const goNextActive = () => {
+  const goNextActive = useCallback(() => {
     if (current >= quizzes.length - 1) return;
     if (answers[current] === undefined && !window.confirm("정답을 선택하지 않았습니다.\n그래도 다음 문제로 이동할까요?")) return;
     goToQuestion(current + 1);
-  };
+  }, [current, quizzes.length, answers, goToQuestion]);
 
-  // 퀴즈 제출: 아직 풀지 않은 문항이 있으면 번호를 알려주고, 해당 문항으로 이동할지 선택하게 한다(취소 시 그대로 제출).
-  const submitQuiz = () => {
-    const unanswered = quizzes.map((_, index) => index).filter(index => answers[index] === undefined);
+  // Confirmation uses named actions: cancelling always returns to the quiz.
+  const submitQuiz = useCallback(() => {
+    const collected = collectQuizAnswers(quizzes, questionType, answers, answerDrafts);
+    const unanswered = quizzes.map((_, index) => index).filter(index => collected[index] === undefined);
     if (unanswered.length > 0) {
-      const numbers = unanswered.map(index => index + 1).join(", ");
-      if (window.confirm(`아직 풀지 않은 문제가 있습니다: ${numbers}번\n해당 문제로 이동할까요?\n(취소를 누르면 그대로 제출합니다.)`)) {
-        goToQuestion(unanswered[0]);
-        return;
-      }
+      setConfirmSubmit(true);
+      return;
     }
-    setView("result");
-  };
-
-  // 특정 문항으로 이동(복습/탐색용). 해설 표시는 모드와 응답 여부에 맞춰 갱신한다.
-  const goToQuestion = (index: number) => {
-    if (index < 0 || index >= quizzes.length) return;
-    setCurrent(index);
-    setShortAnswerInput("");
-    setShowExplanation(reviewMode || (answers[index] !== undefined && !examMode));
-  };
+    finishQuiz();
+  }, [quizzes, questionType, answers, answerDrafts, finishQuiz]);
 
   // 결과 화면의 '오답 복습'에서 해당 문항의 풀이 화면(정답·오답 표시)으로 진입한다.
   const goToQuestionReview = (index: number) => {
     setReviewMode(true);
     setCurrent(index);
-    setShortAnswerInput("");
     setShowExplanation(true);
     setView("quiz");
   };
@@ -1034,20 +1075,19 @@ export default function Quiz() {
     const timer = window.setInterval(() => {
       setRemainingSeconds(prev => {
         if (prev === null) return prev;
-        if (prev <= 1) {
-          window.setTimeout(() => {
-            setTimedOut(true);
-            setShowExplanation(false);
-            setView("result");
-          }, 0);
-          return 0;
-        }
-        return prev - 1;
+        return Math.max(0, prev - 1);
       });
     }, 1000);
 
     return () => window.clearInterval(timer);
   }, [view, examMode, remainingSeconds]);
+
+  useEffect(() => {
+    if (view === 'quiz' && !reviewMode && examMode && remainingSeconds === 0) {
+      setShowExplanation(false);
+      finishQuiz(true);
+    }
+  }, [view, reviewMode, examMode, remainingSeconds, finishQuiz]);
 
 
   // 키보드로 문항 이동(이슈 #61): 방향키(←/→)로 이전·다음 문제, 스페이스·엔터로 다음(마지막
@@ -1060,7 +1100,7 @@ export default function Quiz() {
     if (view !== "quiz" || timedOut) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return; // 한글 등 IME 조합 중에는 무시
-      if (sidebar || activeTutorialKey) return; // 사이드바·튜토리얼 안내가 떠 있으면 뒤쪽 퀴즈를 건드리지 않는다.
+      if (sidebar || activeTutorialKey || confirmSubmit) return; // 모달 뒤의 퀴즈를 건드리지 않는다.
       const el = document.activeElement as HTMLElement | null;
       const tag = el?.tagName;
       const typing = tag === "INPUT" || tag === "TEXTAREA" || el?.isContentEditable === true;
@@ -1095,16 +1135,18 @@ export default function Quiz() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [view, timedOut, reviewMode, current, quizzes, questionType, answers, shortAnswerInput, goToQuestion, goNextActive, submitQuiz, submitShortAnswer, sidebar, activeTutorialKey]);
+  }, [view, timedOut, reviewMode, current, quizzes, questionType, answers, shortAnswerInput, goToQuestion, goNextActive, submitQuiz, submitShortAnswer, sidebar, activeTutorialKey, confirmSubmit]);
 
   useEffect(() => {
     if (view !== "result" || quizzes.length === 0 || !selectedCourse) return;
-    if (reviewAttempt) return;
-    const durationSeconds = quizStartedAt ? Math.max(0, Math.round((Date.now() - quizStartedAt) / 1000)) : null;
-    const key = `${activeQuizSetId || openedQuizTitle}:${quizStartedAt || "no-start"}:${scorePercent}:${Object.keys(answers).length}:${timedOut}`;
-    if (attemptSavedKey === key) return;
-
-    setAttemptSavedKey(key);
+    if (!user || reviewAttempt || grading || attemptSavedKey === attemptId) return;
+    if (quizzes.some((quiz, index) => (quiz.type || questionType) === '주관식'
+      && answers[index] !== undefined && !subjectiveGrades[index])) return;
+    const requestKey = `${attemptId}:${saveRetry}`;
+    if (lastSaveRequest.current === requestKey) return;
+    lastSaveRequest.current = requestKey;
+    const durationSeconds = quizStartedAt ? Math.max(0, Math.round(((finishedAt ?? Date.now()) - quizStartedAt) / 1000)) : null;
+    setAttemptSaving(true);
     setAttemptSaveNotice("풀이 기록 저장 중...");
     const attemptAnswers: QuizAttemptAnswer[] = quizzes.map((quiz, index) => {
       const answerValue = answers[index];
@@ -1142,14 +1184,20 @@ export default function Quiz() {
       durationSeconds,
       timedOut,
       materialIds: selectedMaterialIds,
-    })
+    }, { id: attemptId, userId: user.id })
       .then(savedAttempt => {
-        setQuizAttempts(prev => [savedAttempt, ...prev]);
+        clearQuizDraft(user.id, attemptId);
+        if (!alive.current || currentAttemptId.current !== attemptId) return;
+        setAttemptSavedKey(attemptId);
+        setResumableDraft(null);
+        setQuizAttempts(prev => [savedAttempt, ...prev.filter(item => item.id !== savedAttempt.id)]);
         setAttemptSaveNotice("풀이 기록이 저장되었습니다.");
       })
       .catch(err => {
+        if (!alive.current || currentAttemptId.current !== attemptId) return;
         setAttemptSaveNotice(err instanceof Error ? `풀이 기록 저장 실패: ${err.message}` : "풀이 기록 저장에 실패했습니다.");
-      });
+      })
+      .finally(() => { if (alive.current && currentAttemptId.current === attemptId) setAttemptSaving(false); });
   }, [
     view,
     quizzes,
@@ -1169,14 +1217,16 @@ export default function Quiz() {
     selectedMaterialIds,
     subjectiveGrades,
     reviewAttempt,
+    user,
+    attemptId,
+    saveRetry,
+    grading,
+    finishedAt,
   ]);
 
   const handleNav = (item: PageRouteLabel) => {
     if (view === "quiz" && !reviewMode) {
-      // 일반 풀이는 스냅샷이 남아 "이어서 풀기"로 복구되지만, 오답 다시 풀기는 스냅샷 대상이 아니다.
-      const message = reviewActiveRef.current
-        ? "퀴즈 풀이 중입니다. 진행 상태가 저장되지 않습니다.\n페이지를 떠나시겠습니까?"
-        : "퀴즈 풀이 중입니다. 나중에 이 과목 퀴즈 화면에서 이어서 풀 수 있습니다.\n페이지를 떠나시겠습니까?";
+      const message = "퀴즈 풀이 중입니다. 나중에 이 기기에서 이어서 풀 수 있습니다.\n페이지를 떠나시겠습니까?";
       if (!window.confirm(message)) return;
     }
     navigate(pageRoutes[item]);
@@ -1196,7 +1246,7 @@ export default function Quiz() {
 
   // ── 과목 세부 (자료 + 설정) ──
   if (view === "courseDetail") {
-    const canGenerate = !isExtracting && selectedMaterials.length > 0;
+    const canGenerate = !isExtracting && selectedMaterials.length > 0 && !resumableDraft;
     return (
       <div style={{ background: PAGE_BACKGROUND, minHeight: "100vh", fontFamily: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" }}>
         {sidebarEl}
@@ -1214,11 +1264,11 @@ export default function Quiz() {
             </div>
           )}
 
-          {resumableDraft && resumableDraft.course === selectedCourse && (
+          {resumableDraft && (
             <Card style={{ padding: "16px 20px", marginBottom: 16, border: `1px solid ${CYAN}` }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                 <div style={{ flex: 1, minWidth: 200 }}>
-                  <p style={{ margin: "0 0 3px", fontSize: 14, fontWeight: 800, color: "var(--color-text-strong)" }}>풀던 퀴즈가 있습니다</p>
+                  <p style={{ margin: "0 0 3px", fontSize: 14, fontWeight: 800, color: "var(--color-text-strong)" }}>{resumableDraft.phase === 'quiz' ? '풀던 퀴즈가 있습니다' : '저장을 마치지 못한 풀이가 있습니다'}</p>
                   <p style={{ margin: 0, fontSize: 12.5, color: "var(--color-text-secondary)" }}>
                     {resumableDraft.openedQuizTitle || `${resumableDraft.course} 퀴즈`} · {Object.keys(resumableDraft.answers || {}).length}/{resumableDraft.quizzes.length}문항 응답
                   </p>
@@ -1239,7 +1289,7 @@ export default function Quiz() {
                       padding: "8px 14px", borderRadius: 10, border: "none",
                       background: CYAN, color: "var(--color-on-brand)", fontSize: 13, fontWeight: 800, cursor: "pointer",
                     }}
-                  >이어서 풀기</button>
+                  >{resumableDraft.phase === 'quiz' ? '이어서 풀기' : '결과 복구하기'}</button>
                 </div>
               </div>
             </Card>
@@ -1572,8 +1622,21 @@ export default function Quiz() {
     );
   }
 
+  if (view === 'finishing') {
+    return <div className="app-container narrow">
+      <Card style={{ padding: 28, marginTop: 40 }}>
+        <h1 style={{ fontSize: 22 }}>{timedOut ? '시간이 종료되어 답안을 제출했어요' : '답안을 제출했어요'}</h1>
+        <p role="status">{grading ? '주관식 채점을 마친 뒤 결과를 저장합니다.' : '작성한 답안을 보관했습니다.'}</p>
+        {error && <p role="alert" style={{ color: 'var(--color-danger)' }}>{error}</p>}
+        {!grading && <button type="button" className="primary" onClick={() => setFinalizeRun(previous => previous + 1)}>채점 다시 시도</button>}
+        <p style={{ color: 'var(--color-muted)', fontSize: 13 }}>화면을 다시 열어도 이 풀이에서 이어갈 수 있어요.</p>
+      </Card>
+    </div>;
+  }
+
   // ── 결과 ──
   if (view === "result") {
+    const pendingSave = !reviewAttempt && attemptSavedKey !== attemptId;
     const nextDifficulty: QuizDifficulty = scorePercent >= 80 ? "어려움" : scorePercent >= 55 ? "보통" : "쉬움";
     const reviewMaterials = selectedMaterials.length > 0
       ? selectedMaterials
@@ -1663,7 +1726,9 @@ export default function Quiz() {
       setCurrent(0);
       setAnswers({});
       setSubjectiveGrades({});
-      setShortAnswerInput("");
+      setAnswerDrafts({});
+      setAttemptId(crypto.randomUUID());
+      setFinishedAt(null);
       setShowExplanation(false);
       setRemainingSeconds(examMode ? examMinutes * 60 : null);
       setQuizStartedAt(Date.now());
@@ -1684,6 +1749,7 @@ export default function Quiz() {
         return;
       }
       // 과목 설정(과목 세부) 화면에서 직접 만들어 푼 경우에는 그 설정 화면으로 돌아간다.
+      setResumableDraft(readQuizDraft(user.id));
       setView("courseDetail");
     };
     const handleAnalyzeWrong = async () => {
@@ -1742,6 +1808,10 @@ export default function Quiz() {
                 {attemptSaveNotice}
               </p>
             )}
+            {pendingSave && !attemptSaving && attemptSaveNotice.includes('실패') && <div style={{ marginBottom: 20 }}>
+              <p style={{ fontSize: 13 }}>답안과 결과를 이 기기에 보관했습니다. 다시 생성하지 않고 저장만 재시도합니다.</p>
+              <button type="button" className="primary" onClick={() => setSaveRetry(previous => previous + 1)}>저장 다시 시도</button>
+            </div>}
             {reviewAttempt && (
               <div style={{
                 margin: "0 0 24px",
@@ -1896,7 +1966,7 @@ export default function Quiz() {
                 background: "var(--color-card)", fontSize: 14, fontWeight: 700,
                 cursor: analyzing ? "default" : "pointer", color: "var(--color-text)", opacity: analyzing ? 0.6 : 1
               }}>오답 노트 보기</button>
-              <button type="button" onClick={retryQuiz} disabled={analyzing} style={{
+              <button type="button" onClick={retryQuiz} disabled={analyzing || pendingSave} style={{
                 padding: "12px 24px", borderRadius: 12, border: "1px solid var(--color-border-soft)",
                 background: "var(--color-card)", fontSize: 14, fontWeight: 700,
                 cursor: analyzing ? "default" : "pointer", color: "var(--color-text)", opacity: analyzing ? 0.6 : 1
@@ -1908,7 +1978,7 @@ export default function Quiz() {
                   cursor: analyzing ? "default" : "pointer", color: "var(--color-on-brand)", opacity: analyzing ? 0.7 : 1
                 }}>{analyzing ? "분석 중..." : "과목 오답 분석"}</button>
               ) : (
-                <button type="button" onClick={() => setView("courseDetail")} style={{
+                <button type="button" disabled={pendingSave} onClick={() => setView("courseDetail")} style={{
                   padding: "12px 24px", borderRadius: 12, border: "none",
                   background: PINK, fontSize: 14, fontWeight: 600, cursor: "pointer", color: "var(--color-on-brand)"
                 }}>새로 풀기</button>
@@ -2075,7 +2145,7 @@ export default function Quiz() {
                 {isSubjective ? (
                   <textarea
                     value={typeof selected === "string" ? selected : shortAnswerInput}
-                    onChange={e => setShortAnswerInput(e.target.value)}
+                    onChange={e => editAnswerDraft(e.target.value)}
                     disabled={reviewMode || selected !== undefined || grading}
                     placeholder="근거와 함께 답안을 작성해 주세요"
                     rows={5}
@@ -2096,7 +2166,7 @@ export default function Quiz() {
                 ) : (
                   <input
                     value={typeof selected === "string" ? selected : shortAnswerInput}
-                    onChange={e => setShortAnswerInput(e.target.value)}
+                    onChange={e => editAnswerDraft(e.target.value)}
                     disabled={reviewMode || selected !== undefined}
                     placeholder="정답을 입력해 주세요"
                     style={{
@@ -2108,14 +2178,14 @@ export default function Quiz() {
                 {!reviewMode && (
                   <button type="button"
                     onClick={isSubjective ? submitSubjectiveAnswer : submitShortAnswer}
-                    disabled={!shortAnswerInput.trim() || selected !== undefined || grading}
+                    disabled={grading || (isSubjective ? Boolean(subjectiveGrade) || !(typeof selected === 'string' ? selected.trim() : shortAnswerInput.trim()) : !shortAnswerInput.trim() || selected !== undefined)}
                     style={{
                       padding: isSubjective ? "14px 20px" : "0 20px", borderRadius: 12, border: "none",
                       background: shortAnswerInput.trim() && selected === undefined && !grading ? PINK : "var(--color-border-soft)",
                       color: "var(--color-on-brand)", fontSize: 14, fontWeight: 700,
                       cursor: shortAnswerInput.trim() && selected === undefined && !grading ? "pointer" : "default"
                     }}
-                  >{grading ? "채점 중..." : "제출"}</button>
+                  >{grading ? "채점 중..." : isSubjective && selected !== undefined && !subjectiveGrade ? "채점 다시 시도" : "제출"}</button>
                 )}
               </div>
               {isShortAnswer && (reviewMode || (selected !== undefined && !examMode)) && (
@@ -2215,6 +2285,15 @@ export default function Quiz() {
           <span style={{ fontSize: 11, fontWeight: 800 }}>다음</span>
         </button>
       </div>
+      {confirmSubmit && <ModalDialog labelledBy="quiz-submit-title" onClose={() => setConfirmSubmit(false)} width={440}>
+        <h2 id="quiz-submit-title">풀지 않은 문제가 있어요</h2>
+        <p>{quizzes.map((_, index) => index).filter(index => collectQuizAnswers(quizzes, questionType, answers, answerDrafts)[index] === undefined).map(index => index + 1).join(', ')}번은 미응답으로 제출됩니다.</p>
+        <p>작성한 단답형·주관식 답안은 함께 제출합니다.</p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button type="button" onClick={() => setConfirmSubmit(false)}>계속 풀기</button>
+          <button type="button" className="primary" onClick={() => finishQuiz()}>미응답 포함 제출</button>
+        </div>
+      </ModalDialog>}
     </div>
     </SourceCitationContext.Provider>
   );
