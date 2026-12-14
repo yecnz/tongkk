@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+import { act, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+const mocks = vi.hoisted(() => ({ reviews: vi.fn(), flashcards: vi.fn() }));
+vi.mock('../../AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }));
+vi.mock('../../services/reviews', async original => ({ ...await original<typeof import('../../services/reviews')>(), reviewRequest: mocks.reviews }));
+vi.mock('../../services/flashcards', async original => ({ ...await original<typeof import('../../services/flashcards')>(), loadFlashcards: mocks.flashcards }));
+vi.mock('../learningSession/LearningLink', () => ({ default: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
+import ReviewQueue from './ReviewQueue';
+import ReviewNextStep from './ReviewNextStep';
+let root: Root, container: HTMLDivElement;
+const explanation = { id: 'explain', concept_id: 'concept', title: '설명할 개념', due_at: '2020-01-02T00:00:00Z', source_changed: false, interval_days: 1, successful_reviews: 0 };
+const card = { id: 'memorize', front: '암기할 질문', back: '공개하면 안 되는 카드 정답', due_at: '2020-01-01T00:00:00Z' };
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mocks.reviews.mockReset(); mocks.flashcards.mockReset();
+  mocks.reviews.mockResolvedValue({ cards: [explanation] }); mocks.flashcards.mockResolvedValue([card, { ...card, id: 'future', due_at: '2099-01-01T00:00:00Z' }]);
+  container = document.createElement('div'); document.body.append(container); root = createRoot(container);
+});
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+it('combines due explanation and memorization tasks in order without revealing card answers', async () => {
+  await act(async () => root.render(<MemoryRouter><ReviewQueue includeFlashcards /></MemoryRouter>));
+  expect(container.textContent).toContain('설명 복습 1개 · 암기 카드 1개');
+  expect(container.textContent).not.toContain(card.back);
+  const links = [...container.querySelectorAll<HTMLAnchorElement>('a.workflow-primary')];
+  expect(links.map(link => link.getAttribute('href'))).toEqual(['/flashcards?card=memorize', '/learn/review/explain']);
+});
+it('keeps flashcards usable when explanation review loading fails and retries both lists', async () => {
+  mocks.reviews.mockRejectedValueOnce(new Error('설명 목록 연결 실패'));
+  await act(async () => root.render(<MemoryRouter><ReviewQueue includeFlashcards /></MemoryRouter>));
+  expect(container.textContent).toContain('설명 목록 연결 실패');
+  expect(container.querySelector('a[href="/flashcards?card=memorize"]')).not.toBeNull();
+  await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === '다시 불러오기')!.click());
+  expect(container.textContent).toContain('설명할 개념');
+  expect(container.textContent).not.toContain('설명 목록 연결 실패');
+});
+it('offers the next eligible task after completion and always links back to today’s reviews', async () => {
+  mocks.reviews.mockResolvedValue({ cards: [explanation, { ...explanation, id: 'stale', source_changed: true }] });
+  await act(async () => root.render(<ReviewNextStep reviewId="explain" />));
+  expect(container.querySelector('a.primary')?.getAttribute('href')).toBe('/flashcards?card=memorize');
+  expect(container.textContent).toContain('다음 암기 카드');
+  expect(container.querySelector('a[href="/review?tab=today"]')).not.toBeNull();
+});
+it('keeps the return action available if both next-task sources fail', async () => {
+  mocks.reviews.mockRejectedValue(new Error('연결 실패')); mocks.flashcards.mockRejectedValue(new Error('연결 실패'));
+  await act(async () => root.render(<ReviewNextStep reviewId="explain" />));
+  expect(container.querySelector('a.primary')?.getAttribute('href')).toBe('/review?tab=today');
+});

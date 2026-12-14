@@ -9,6 +9,7 @@ import LearningFeedback from './LearningFeedback';
 import Markdown from './LearningMarkdown';
 import LearningExplanation from './LearningExplanation';
 import { useLearningNavigation } from './navigation';
+import ReviewNextStep from '../review/ReviewNextStep';
 
 type Pending = { path: string; body: Record<string, unknown> };
 function readDraft(key: string): { text: string; assisted: boolean; pending: Pending | null; newRound: boolean; prompt: {id:string|null;text:string}|null } {
@@ -107,11 +108,12 @@ function Practice({ id, userId }: { id: string; userId: string }) {
             <LearningExplanation text={attempt.check_result.explanation} /><p>다음 복습: {new Date(view.due_at).toLocaleDateString('ko-KR')}</p>
             {!attempt.eligible_for_schedule && <p className="learning-caption">예정일 전 연습은 복습 일정에 반영되지 않습니다.</p>}
             <button type="button" disabled={blocked} onClick={() => { setText(''); setPrompt(null); setAssisted(false); setNewRound(true); setSelected(null); }}>다시 연습하기</button></div>}
+          {attempt.check_result && <ReviewNextStep key={attempt.id} reviewId={id} />}
           {view.baseline && <details><summary>처음 학습과 비교</summary>{view.baseline.answer && <Markdown text={view.baseline.answer} />}
             {view.baseline.feedback && <LearningFeedback feedback={view.baseline.feedback} />}</details>}
           {view.previous && <details><summary>지난 복습과 비교</summary><Markdown text={view.previous.answer} />{view.previous.feedback && <LearningFeedback feedback={view.previous.feedback} />}</details>}
         </>}
-      <div className="learning-actions"><LearningLink to="/learn" className="learning-button">학습 목록으로</LearningLink></div>
+      {(!attempt?.check_result || answering) && <div className="learning-actions"><LearningLink to="/review?tab=today" className="learning-button">오늘 복습으로 돌아가기</LearningLink></div>}
     </Card>}
   </div>;
 }

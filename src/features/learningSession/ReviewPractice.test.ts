@@ -6,6 +6,7 @@ import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 const request=vi.hoisted(()=>vi.fn());
 vi.mock('../../AuthContext',()=>({useAuth:()=>({user:{id:'user'}})}));
 vi.mock('../../services/reviews',async original=>({...await original<typeof import('../../services/reviews')>(),reviewRequest:request}));
+vi.mock('../../services/flashcards',()=>({loadFlashcards:async()=>[],dueFlashcards:()=>[]}));
 import ReviewPractice from './ReviewPractice';
 import { ReviewError,type ReviewView } from '../../services/reviews';
 let root:Root;let container:HTMLDivElement;let response:ReviewView;

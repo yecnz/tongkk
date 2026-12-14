@@ -16,6 +16,6 @@ export default function ReviewHome() {
         <button type="button" key={id} aria-pressed={tab === id} onClick={() => setParams({ tab: id })}>{label}</button>)}
     </nav>
     {!user ? <p>복습과 학습 기록을 보려면 로그인해 주세요.</p>
-      : tab === 'issues' ? <LearningIssues key={user.id} /> : tab === 'wrong' ? <ReviewNotes key={user.id} embedded /> : <ReviewQueue key={user.id} />}
+      : tab === 'issues' ? <LearningIssues key={user.id} /> : tab === 'wrong' ? <ReviewNotes key={user.id} embedded /> : <ReviewQueue key={user.id} includeFlashcards />}
   </LearningLayout>;
 }
