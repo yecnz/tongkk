@@ -422,6 +422,38 @@ def test_lost_persistence_retries_same_model_output():
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize('failure', [HTTPException(503), WriteConflict()])
+def test_durable_exhausted_persistence_is_retryable_and_retains_pending_answer(failure):
+    from learning_sessions.service import RetryableOperationError
+
+    async def scenario():
+        service, b = await ready()
+        b, op = await service.command(USER, b['session']['id'], 'answers',
+            cmd(b, Answer, item_id=b['items'][0]['id'], kind='recall', answer='보존할 설명'))
+        calls = 0
+        original_evaluate = service.generator.evaluate
+
+        async def evaluate(*args):
+            nonlocal calls
+            calls += 1
+            return await original_evaluate(*args)
+
+        async def unavailable(*_args):
+            raise failure
+
+        service.generator.evaluate = evaluate
+        service.repo.save = unavailable
+        with pytest.raises(RetryableOperationError):
+            await service.run(USER, b['session']['id'], op, durable=True)
+        saved = await service.repo.load(USER, b['session']['id'])
+        assert calls == 1
+        assert saved['attempts'][0]['answer'] == '보존할 설명'
+        assert saved['attempts'][0]['status'] == 'pending'
+        assert next(o for o in saved['operations'] if o['id'] == op)['status'] == 'running'
+
+    asyncio.run(scenario())
+
+
 def test_exhausted_budget_does_not_call_model_and_does_not_mark_wrong():
     async def scenario():
         service, b = await ready()

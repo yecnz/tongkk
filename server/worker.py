@@ -4,8 +4,10 @@ import asyncio
 import logging
 import signal
 import time
+from fastapi import HTTPException
 from learning_sessions.repository import Repository
-from learning_sessions.service import Service, concept_for
+from learning_sessions.repository import WriteConflict
+from learning_sessions.service import Service, concept_for, RetryableOperationError
 from learning_sessions.generation import Generator
 from workflow import durable_enabled
 
@@ -22,7 +24,8 @@ async def run_one(repo=None, generator=None):
     feedback, metrics, error = None, {}, None
     try:
         if job['kind'] == 'session':
-            await Service(repository=repo, generator=generator).run(job['user_id'], job['session_id'], job['target_id'])
+            error = await Service(repository=repo, generator=generator).run(
+                job['user_id'], job['session_id'], job['target_id'], durable=True)
         elif job['kind'] == 'review':
             ctx = await repo._rpc('review_context', {'p_user': job['user_id'], 'p_card': job['review_card_id']})
             entry = next(a for a in ctx['attempts'] if a['id'] == job['target_id'])
@@ -54,10 +57,21 @@ async def run_one(repo=None, generator=None):
             feedback, metrics = await asyncio.wait_for(generate_artifact(repo, job), timeout=95)
         else:
             error = 'UNSUPPORTED_JOB'
+    except (RetryableOperationError, WriteConflict):
+        # No confirmed result was saved. Keep the running lease so workflow_claim
+        # retries it after expiry, or records WORKER_EXPIRED at the attempt limit.
+        logger.warning('job_retry_pending kind=%s', job['kind'])
+        return True
+    except HTTPException as exc:
+        if exc.status_code == 503:
+            logger.warning('job_retry_pending kind=%s', job['kind'])
+            return True
+        error = 'WORKER_FAILED'
     except Exception as exc:
         error, metrics = getattr(exc, 'error_code', 'WORKER_FAILED'), getattr(exc, 'metrics', {})
         logger.warning('job_failed kind=%s error_type=%s', job['kind'], type(exc).__name__)
-    request_usage.reset(usage_token)
+    finally:
+        request_usage.reset(usage_token)
     if job['kind'] == 'review_question':
         await repo._rpc('review_question_finish', {'p_job':job['id'],'p_token':job['lease_token'],'p_content':feedback,'p_error':error})
         return True

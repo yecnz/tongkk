@@ -1,6 +1,10 @@
 import asyncio
 from types import SimpleNamespace
 from worker import run_one
+from fastapi import HTTPException
+from learning_sessions.service import RetryableOperationError
+from usage import request_usage
+import pytest
 
 
 def test_worker_saves_review_result_with_its_lease():
@@ -36,3 +40,57 @@ def test_worker_does_not_call_model_for_changed_source():
             return True
 
     assert asyncio.run(run_one(Repo(), object()))
+
+
+def test_session_database_outage_keeps_lease_without_acknowledging_success():
+    calls = []
+
+    class Repo:
+        async def _rpc(self, name, params):
+            calls.append(name)
+            assert name == 'workflow_claim'
+            return {'id': 'j', 'user_id': 'u', 'kind': 'session', 'session_id': 's',
+                    'target_id': 'o', 'lease_token': 'l'}
+
+        async def load(self, *_args):
+            raise HTTPException(503)
+
+    async def scenario():
+        context = {'owner': 'parent'}
+        token = request_usage.set(context)
+        try:
+            assert await run_one(Repo(), object())
+            assert request_usage.get() is context
+        finally:
+            request_usage.reset(token)
+
+    asyncio.run(scenario())
+    assert calls == ['workflow_claim']
+
+
+@pytest.mark.parametrize('outcome', ['MODEL_FAILED', RetryableOperationError()])
+def test_worker_preserves_session_failure_or_unconfirmed_persistence(monkeypatch, outcome):
+    import worker
+    calls = []
+
+    class Repo:
+        async def _rpc(self, name, params):
+            calls.append((name, params))
+            if name == 'workflow_claim':
+                return {'id': 'j', 'user_id': 'u', 'kind': 'session', 'session_id': 's',
+                        'target_id': 'o', 'lease_token': 'l'}
+            return True
+
+    async def run(_self, *_args, durable=False):
+        assert durable
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(worker.Service, 'run', run)
+    assert asyncio.run(run_one(Repo(), object()))
+    if isinstance(outcome, Exception):
+        assert len(calls) == 1
+    else:
+        assert calls[-1][0] == 'workflow_complete'
+        assert calls[-1][1]['p_error'] == 'MODEL_FAILED'

@@ -15,6 +15,10 @@ from .repository import Repository, WriteConflict
 from .source_scope import select_source, source_hash, units, MAX_SOURCE_CHARS
 
 
+class RetryableOperationError(Exception):
+    """The operation has no confirmed durable result; keep its worker lease."""
+
+
 def now():
     return datetime.now(timezone.utc)
 
@@ -468,12 +472,16 @@ class Service:
                 continue
         fail("DRAFT_CONFLICT", "답변 저장이 충돌했습니다. 최신 상태를 확인해주세요.")
 
-    async def run(self, user, session_id, operation_id):
+    async def run(self, user, session_id, operation_id, *, durable=False):
         """Process-local task with a durable lease; expired work needs an explicit retry."""
         try:
             bundle = await self.repo.load(user, session_id)
             op = next(o for o in bundle["operations"] if o["id"] == operation_id)
-            if op["status"] != "running" or expired(op):
+            if op["status"] != "running":
+                return op.get("error_code") if op["status"] == "failed" else None
+            if expired(op):
+                if durable:
+                    raise RetryableOperationError()
                 return
             lease = op["lease_token"]
             started = now()
@@ -495,8 +503,12 @@ class Service:
             for _ in range(4):
                 latest = await self.repo.load(user, session_id)
                 target = next(o for o in latest["operations"] if o["id"] == operation_id)
-                if (target["status"] != "running" or target["lease_token"] != lease or expired(target)
+                if (target["status"] != "running" or target["lease_token"] != lease
                         or latest["session"]["status"] in {"completed", "abandoned"}):
+                    return target.get("error_code") if target["status"] == "failed" else None
+                if expired(target):
+                    if durable:
+                        raise RetryableOperationError()
                     return
                 target.update(status="failed" if error else "succeeded", error_code=error, metrics=metrics)
                 if op["kind"] == "prepare":
@@ -519,12 +531,18 @@ class Service:
                 latest["session"]["revision"] += 1
                 try:
                     await self.repo.save(user, latest, latest["session"]["version"])
-                    return
+                    return error
                 except WriteConflict:
                     continue
                 except HTTPException as exc:
                     if exc.status_code != 503:
                         raise
-        except (HTTPException, StopIteration):
-            # Deleted sessions stay deleted. Failed saves leave a recoverable expired lease.
+            if durable:
+                raise RetryableOperationError()
+        except HTTPException as exc:
+            # Deleted sessions stay deleted. A DB outage must not acknowledge a job.
+            if exc.status_code != 404 and durable:
+                raise RetryableOperationError() from exc
+            return
+        except StopIteration:
             return
