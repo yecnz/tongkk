@@ -31,8 +31,8 @@ beforeEach(() => {
   root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
-async function render() {
-  await act(async () => root.render(h(MemoryRouter, { initialEntries: ['/learn?course=테스트&material=material-id'] },
+async function render(extra = '') {
+  await act(async () => root.render(h(MemoryRouter, { initialEntries: ['/learn?course=테스트&material=material-id' + extra] },
     h(Routes, null, h(Route, { path: '/learn', element: h(LearningSession) }),
       h(Route, { path: '/learn/created', element: h('p', null, '학습 시작됨') })))));
 }
@@ -202,4 +202,20 @@ it('ignores a stale scope response from the previous material', async () => {
   expect(container.querySelector('#learning-scope-hint')?.textContent).toContain('입력 가능: 8');
   await start();
   expect(request.mock.calls.find(call => call[1] === 'POST')![2]).toMatchObject({ source_hash: 'second-hash' });
+});
+
+it('keeps the prepared page range and version when starting from a saved draft', async () => {
+  await render('&pages=1&pack=' + 'a'.repeat(64));
+  expect(rangeInput().value).toBe('1');
+  await start();
+  expect(request.mock.calls.find(call => call[1] === 'POST')![2]).toMatchObject({
+    prepared_pack_key: 'a'.repeat(64), scope: { type: 'pages', pages: [1] }, concept_count: 2,
+  });
+});
+
+it('does not reuse a prepared pack after changing its concept count', async () => {
+  await render('&pages=1&pack=' + 'a'.repeat(64));
+  await choose('learning-count', '3');
+  await start();
+  expect(request.mock.calls.find(call => call[1] === 'POST')![2]).not.toHaveProperty('prepared_pack_key');
 });

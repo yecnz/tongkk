@@ -43,11 +43,12 @@ def projection(value):
         preview = {'concepts': [c['title'] for c in result.get('content', {}).get('concepts', [])]} if a['kind'] == 'pack' else result
         artifacts.append({**{k: a.get(k) for k in ('id', 'kind', 'status', 'generation', 'error_code', 'applied_id')}, 'preview': preview})
     return {'id': r['id'], 'course_id': r['course_id'], 'material_id': r['material_id'], 'pages': r['config']['pages'],
+            'prepared_pack_key': r['config'].get('pack', {}).get('preparation_key'),
             'source_changed': value['source_changed'], 'artifacts': artifacts}
 
 
 def build_config(user, course, material, pages):
-    normalized = normalize_pages(pages, material['markdown'])
+    normalized = normalize_pages('' if pages.strip().lower() in {'전체', 'all'} else pages, material['markdown'])
     scope = Scope(type='pages', pages=[int(p) for p in normalized.split(',')]) if normalized else Scope()
     snapshot, selected = select_source(material['markdown'], scope)
     scope_value = {'type': 'units', 'unit_ids': [u['id'] for u in selected]}
@@ -74,6 +75,10 @@ async def create(request: Create, auth=Depends(session_user), repo=Depends(repos
     key = digest([auth[0], str(request.course_id), request.material_id, source_hash(material['markdown']), config,
                   sorted(set(request.kinds)), str(request.id) if request.regenerate else None])
     config['regenerate'] = request.regenerate
+    if request.regenerate:
+        # Keep packs referenced by earlier sessions immutable. A retry of this request
+        # keeps the same version; a new regeneration gets a fresh cache identity.
+        config['pack']['preparation_key'] = digest([config['pack']['preparation_key'], str(request.id)])
     try:
         value = await repo._rpc('preparation_create', {'p_user': auth[0], 'p_id': str(request.id), 'p_course': str(request.course_id),
             'p_material': request.material_id, 'p_hash': source_hash(material['markdown']), 'p_key': key, 'p_snapshot': snapshot,
@@ -87,6 +92,11 @@ async def create(request: Create, auth=Depends(session_user), repo=Depends(repos
 async def listing(course_id: UUID, material_id: str = Query(min_length=1, max_length=1000), auth=Depends(session_user), repo=Depends(repository)):
     values = await repo._rpc('preparation_list', {'p_user': auth[0], 'p_course': str(course_id), 'p_material': material_id})
     return {'requests': [projection(v) for v in values]}
+
+
+@router.get('/statuses')
+async def statuses(course_id: UUID, auth=Depends(session_user), repo=Depends(repository)):
+    return {'materials': await repo._rpc('preparation_statuses', {'p_user': auth[0], 'p_course': str(course_id)}) or []}
 
 
 @router.get('/{request_id}')
@@ -117,7 +127,7 @@ async def generate_artifact(repo, job):
         usage_context['feature'] = 'preparation_' + a['kind']
     if a['kind'] == 'pack':
         cached = await repo.cached_pack(job['user_id'], config['pack']['preparation_key'])
-        if cached and cached['status'] == 'ready':
+        if cached and cached['status'] == 'ready' and not config.get('regenerate'):
             return {'reused_id': cached['id'], 'content': cached['content']}, {}
         content, metrics = await Generator().prepare(config['pack'])
         return {'content': content}, metrics

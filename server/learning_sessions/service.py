@@ -241,6 +241,8 @@ class Service:
         if os.getenv("LEARNING_SESSION_ENABLED", "true").lower() in {"false", "0", "off"}:
             fail("START_DISABLED", "새 학습 시작이 잠시 중단됐습니다. 기존 학습 기록은 계속 조회할 수 있어요.", 503)
         payload = request.model_dump(mode="json")
+        if request.prepared_pack_key is None:
+            payload.pop('prepared_pack_key', None)
         key, input_hash = str(request.idempotency_key), digest(["create", payload])
         previous = await self.repo.command(user, key)
         if previous:
@@ -253,6 +255,18 @@ class Service:
         normalized_scope = {"type": "units", "unit_ids": [u["id"] for u in selected]}
         prep_key = digest([user, row["course_id"], row["id"], request.source_hash,
                            normalized_scope, request.concept_count, self.generator.model, POLICY_VERSION])
+        selected_pack = None
+        if request.prepared_pack_key:
+            selected_pack = await self.repo.cached_pack(user, request.prepared_pack_key)
+            if not selected_pack or selected_pack['status'] != 'ready':
+                fail('NOT_FOUND', '저장한 설명 학습을 찾을 수 없어요. 준비 결과를 다시 확인해주세요.', 404)
+            if (str(selected_pack['course_id']) != str(request.course_id)
+                    or selected_pack['material_id'] != request.material_id
+                    or selected_pack['source_hash'] != request.source_hash
+                    or selected_pack['selected_scope'] != normalized_scope
+                    or selected_pack['concept_count'] != request.concept_count):
+                fail('SOURCE_CHANGED', '준비한 범위와 학습 설정이 달라졌어요. 준비 결과에서 다시 열어 주세요.')
+            prep_key = request.prepared_pack_key
         # Opening the same scope continues its existing work, including a running preparation.
         # Persist the new entry command too, so retrying it after completion cannot start another session.
         for _ in range(4):
@@ -268,7 +282,7 @@ class Service:
                 return await self.repo.save(user, existing, existing["session"]["version"]), None
             except WriteConflict:
                 continue
-        cached = await self.repo.cached_pack(user, prep_key)
+        cached = selected_pack or await self.repo.cached_pack(user, prep_key)
         prepared = bool(cached and cached["status"] == "ready")
         pack = cached or {"id": uid(), "user_id": user, "course_id": row["course_id"],
                           "material_id": row["id"], "material_name": row["name"],

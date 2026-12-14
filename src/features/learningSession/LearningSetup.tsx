@@ -21,7 +21,7 @@ export default function LearningSetup() {
   const [materials, setMaterials] = useState<CourseMaterial[]>([]);
   const [material, setMaterial] = useState(query.get('material') || '');
   const [scopes, setScopes] = useState<Scopes | null>(null);
-  const [range, setRange] = useState('');
+  const [range, setRange] = useState(query.get('pages') || '');
   const [familiarity, setFamiliarity] = useState('attended');
   const [minutes, setMinutes] = useState(15);
   const [count, setCount] = useState(2);
@@ -54,7 +54,6 @@ export default function LearningSetup() {
   const courseId = courses.find(c => c.name === course)?.id;
   useEffect(() => {
     setScopes(null);
-    setRange('');
     if (!courseId || !material) { setScopeLoading(false); return; }
     const controller = new AbortController();
     setScopeLoading(true);
@@ -74,6 +73,8 @@ export default function LearningSetup() {
     ? `${selection.count}${selection.mode === 'pages' ? '페이지' : '개 구간'} 선택` : '범위 입력 중';
   const loading = coursesLoading || materialsLoading || scopeLoading;
   const settingsDisabled = busy || Boolean(pending.current);
+  const preparedPackKey = course === query.get('course') && material === query.get('material')
+    && range === (query.get('pages') || '') && count === 2 ? query.get('pack') : null;
   useEffect(() => {
     beforeLeaveRef.current = async () => {
       if (busy || pending.current) throw new Error('학습 시작 결과를 확인한 뒤 이동해 주세요.');
@@ -87,6 +88,7 @@ export default function LearningSetup() {
       course_id: courseId, material_id: material, source_hash: scopes.source_hash,
       scope: selection?.scope, familiarity, target_minutes: minutes,
       concept_count: count, idempotency_key: crypto.randomUUID(),
+      ...(preparedPackKey ? { prepared_pack_key: preparedPackKey } : {}),
     };
     pending.current = body;
     try {
@@ -103,7 +105,7 @@ export default function LearningSetup() {
   return <>
     <div className="learning-page-title">
       <p className="learning-eyebrow">기억 · 설명 · 확인</p>
-      <h1>학습 세션</h1>
+      <h1>설명 학습</h1>
       <p className="learning-intro">자료를 고르고 학습을 시작해 주세요.</p>
     </div>
     <div className="learning-grid learning-setup" aria-label="학습 설정">
@@ -112,9 +114,9 @@ export default function LearningSetup() {
           <p className="learning-caption">과목·자료와 범위를 선택해 주세요.</p></div><span className="learning-badge">자료 선택</span></div>
         <div className="learning-fields">
           <SelectField label="과목" value={course} placeholder="과목 선택" options={courses.map(c => ({ value: c.name, label: c.name }))}
-            disabled={settingsDisabled || coursesLoading || !courses.length} onChange={value => { setCourse(value); setMaterial(''); setError(''); }} />
+            disabled={settingsDisabled || coursesLoading || !courses.length} onChange={value => { setCourse(value); setMaterial(''); setRange(''); setError(''); }} />
           <SelectField key={course} label="자료" value={material} placeholder="자료 선택" options={materials.map(m => ({ value: m.id, label: m.name }))}
-            disabled={settingsDisabled || materialsLoading || !course || !materials.length} onChange={setMaterial} />
+            disabled={settingsDisabled || materialsLoading || !course || !materials.length} onChange={value => { setMaterial(value); setRange(''); }} />
         </div>
         {loading && <p className="learning-caption" role="status">{coursesLoading ? '과목을 불러오는 중…' : materialsLoading ? '자료를 불러오는 중…' : '학습 범위를 불러오는 중…'}</p>}
         {!loading && !error && !courses.length && <div className="learning-empty"><strong>등록된 과목이 없습니다.</strong>
@@ -145,6 +147,7 @@ export default function LearningSetup() {
       </Card>
       <Card className="learning-card learning-settings" role="region" aria-labelledby="learning-settings-title">
         <h2 id="learning-settings-title">이번 학습 설정</h2>
+        {preparedPackKey && <p className="learning-caption">저장한 설명 학습과 페이지 범위를 불러왔어요. 범위나 개념 수를 바꾸면 새 설정으로 준비합니다.</p>}
         <fieldset className="learning-setting-group" disabled={settingsDisabled}>
           <legend>시작 방식</legend>
           <div className="learning-mode-options">

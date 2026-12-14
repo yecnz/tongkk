@@ -22,6 +22,7 @@ class CreateSession(Input):
     familiarity: Literal["attended", "new"] = "attended"
     target_minutes: int = Field(default=15, ge=5, le=60)
     concept_count: int = Field(default=2, ge=1, le=3)
+    prepared_pack_key: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     idempotency_key: UUID
 
 

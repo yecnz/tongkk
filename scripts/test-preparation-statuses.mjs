@@ -1,0 +1,41 @@
+// Local PostgreSQL only: no network, project credentials, or generated AI work.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { randomUUID, createHash } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+const db = new PGlite();
+await db.exec(`create role anon; create role authenticated; create role service_role;
+create table materials(id text,course_id uuid,user_id uuid,markdown text);
+create table preparation_requests(id uuid,user_id uuid,course_id uuid,material_id text,source_hash text);
+create table preparation_artifacts(id uuid,request_id uuid,user_id uuid,status text);`);
+const migration = readFileSync(new URL('../supabase/migrations/202612140003_preparation_statuses.sql', import.meta.url), 'utf8');
+assert.ok(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8').includes(migration));
+await db.exec(migration);
+const a = randomUUID(), b = randomUUID(), course = randomUUID();
+const hash = source => createHash('sha256').update(source).digest('hex');
+for (const [owner, statuses] of [[a, ['queued', 'ready', 'failed', 'applied', 'discarded']], [b, ['ready']]]) {
+  const request = randomUUID();
+  await db.query('insert into materials values($1,$2,$3,$4)', ['same-name', course, owner, 'original source']);
+  await db.query('insert into preparation_requests values($1,$2,$3,$4,$5)', [request, owner, course, 'same-name', hash('original source')]);
+  for (const status of statuses) await db.query('insert into preparation_artifacts values($1,$2,$3,$4)', [randomUUID(), request, owner, status]);
+}
+await db.exec('set role service_role');
+const read = async owner => (await db.query('select preparation_statuses($1,$2) as result', [owner, course])).rows[0].result;
+assert.deepEqual(await read(a), [{ material_id: 'same-name', queued: 1, ready: 1, failed: 1, applied: 1, outdated: 0 }]);
+assert.deepEqual(await read(b), [{ material_id: 'same-name', queued: 0, ready: 1, failed: 0, applied: 0, outdated: 0 }]);
+assert.deepEqual(await read(randomUUID()), []);
+await db.exec('reset role');
+await db.query('update materials set markdown=$1 where user_id=$2', ['updated source', a]);
+await db.exec('set role service_role');
+assert.deepEqual(await read(a), [{ material_id: 'same-name', queued: 0, ready: 0, failed: 0, applied: 0, outdated: 4 }]);
+assert.deepEqual(await read(b), [{ material_id: 'same-name', queued: 0, ready: 1, failed: 0, applied: 0, outdated: 0 }]);
+await db.exec('reset role');
+const currentRequest = randomUUID();
+await db.query('insert into preparation_requests values($1,$2,$3,$4,$5)', [currentRequest, a, course, 'same-name', hash('updated source')]);
+for (const status of ['queued', 'ready']) await db.query('insert into preparation_artifacts values($1,$2,$3,$4)', [randomUUID(), currentRequest, a, status]);
+await db.exec('set role service_role');
+assert.deepEqual(await read(a), [{ material_id: 'same-name', queued: 1, ready: 1, failed: 0, applied: 0, outdated: 4 }]);
+await db.exec('set role authenticated');
+await assert.rejects(() => read(a), /permission denied/);
+await db.close();
+console.log('Preparation status source versions, counts and owner isolation passed.');

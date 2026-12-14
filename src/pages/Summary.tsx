@@ -1,4 +1,5 @@
 import { selectSavedSummary } from '../services/summarySelection';
+import { preparationStatusLabel, usePreparationStatuses } from '../features/preparation/usePreparationStatuses';
 import { SourceCitationContext } from "../features/sources/citationContext";
 import BrandLogo from "../components/BrandLogo";
 import { PreparationOptions } from "../features/preparation/PreparationPanel";
@@ -332,6 +333,7 @@ export default function Summary() {
   // 초기 view를 URL의 view와 일치시킨다. upload로 시작하면 복원되기 전에 URL 동기화가
   // 새로고침 URL(view=material 등)을 upload로 덮어써, 복원에 쓸 material id가 날아간다.
   const [view, setView] = useState<SummaryView>(restoreFromUrl && urlView ? urlView : "upload");
+  const preparationStatus = usePreparationStatuses(selectedCourse, view === 'upload', preparationNotice);
   // 새로고침(URL 복원) 시 자료를 불러오는 동안 스켈레톤(콘텐츠 뼈대)을 보여준다. 복원이 끝나면 끈다.
   const [restoringFromUrl, setRestoringFromUrl] = useState(restoreFromUrl);
 
@@ -891,7 +893,7 @@ export default function Summary() {
         setMaterials(nextMaterials);
         setSelectedMaterialIds(prev => Array.from(new Set([...prev, ...uploadedMaterials.map(material => material.id)])));
         try {
-          const notice = await prepareUploadedMaterials(selectedCourse, uploadedMaterials, autoPreparationKinds);
+          const notice = await prepareUploadedMaterials(selectedCourse, uploadedMaterials, autoPreparationKinds, operation.assertCurrent);
           if (operation.isCurrent()) setPreparationNotice(notice);
         } catch {
           if (operation.isCurrent()) setExtractError("자료는 저장했지만 자동 학습 준비를 완료하지 못했어요.");
@@ -960,7 +962,7 @@ export default function Summary() {
       setTextMaterialTitle("");
       setTextMaterialContent("");
       setSearched(true);
-      const notice = await prepareUploadedMaterials(selectedCourse, [material], autoPreparationKinds);
+      const notice = await prepareUploadedMaterials(selectedCourse, [material], autoPreparationKinds, operation.assertCurrent);
       if (operation.isCurrent()) setPreparationNotice(notice);
     } catch (err) {
       if (operation.isCurrent()) setExtractError(err instanceof Error ? err.message : "텍스트 자료 추가 실패");
@@ -1565,7 +1567,13 @@ export default function Summary() {
 
         {view === "upload" && selectedCourse && (
           <div>
-            <Card className="learning-card"><p>업로드 후 함께 준비할 학습 자료</p><PreparationOptions value={autoPreparationKinds} onChange={setAutoPreparationKinds} />{preparationNotice && <p role="status">{preparationNotice}</p>}</Card>
+            <Card className="learning-card"><h3>업로드 후 함께 준비할 학습 자료</h3>
+              <PreparationOptions value={autoPreparationKinds} disabled={uploading || isExtracting} onChange={setAutoPreparationKinds} />
+              <p className="learning-caption">다음에 올릴 파일·텍스트에 적용돼요. 자료마다 기본 요약 1개, 객관식 퀴즈 5문항, 설명 학습 최대 2개 개념 중 선택한 초안을 준비합니다.</p>
+              <p className="learning-caption">선택만으로 생성되지는 않아요. 업로드 후 AI 사용량이 추가되며, 초안을 확인하고 저장해야 학습 자료에 반영됩니다. 긴 자료는 업로드 후 상세 화면에서 12,000자 이내로 페이지 범위를 나눠 준비해 주세요.</p>
+              {preparationNotice && <p role="status">{preparationNotice}</p>}
+              {preparationStatus.error && <p role="status">{preparationStatus.error}</p>}
+            </Card>
             <button type="button" onClick={() => navigate(pageRoutes["대시보드"])} style={{
               background: "none", border: "none", color: "var(--color-muted)", cursor: "pointer", fontSize: 14, marginBottom: 20, padding: 0
             }}>← 대시보드로</button>
@@ -1839,6 +1847,12 @@ export default function Summary() {
                         </div>
                         <FileIcon type={material.type} />
                         <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: 14, fontWeight: 600, color: "var(--color-text-strong)" }}>{material.name}</span>
+                        {preparationStatusLabel(preparationStatus.statuses.get(material.id)) && <button type="button" className="workflow-badge" onClick={e => {
+                          e.stopPropagation(); setActiveMaterial(material); setSelectedMaterialIds([material.id]);
+                          setMaterialDetailInitialTab('original'); setMaterialDetailTutorQuestion('');
+                          setMaterialDetailReviewContext(''); setMaterialDetailReviewTitle('');
+                          setMaterialDetailBackToList(true); setView('materialDetail');
+                        }} title="자동 준비 결과 확인">{preparationStatusLabel(preparationStatus.statuses.get(material.id))} →</button>}
                         {materialSummaryCount > 0 && (
                           <button
                             type="button"
