@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { learningRequest, readLocalDraft, removeLocalDraft, writeLocalDraft, type LearningSession } from '../../services/learningSessions';
 
 type Props = { session: LearningSession; userId: string; busy: boolean; disabled: boolean;
   onSave: (view: LearningSession) => void; onSubmit: (text: string) => Promise<unknown>;
-  flushRef: RefObject<(() => Promise<void>) | null> };
+  flushRef: RefObject<(() => Promise<void>) | null>; help?: ReactNode };
 
-export default function RecallInput({ session, userId, busy, disabled, onSave, onSubmit, flushRef }: Props) {
+export default function RecallInput({ session, userId, busy, disabled, onSave, onSubmit, flushRef, help }: Props) {
   const item = session.current!;
   const initial = useRef(readLocalDraft(userId, session.id, item.id));
   const [text, setText] = useState(initial.current?.text ?? item.draft);
@@ -13,6 +13,8 @@ export default function RecallInput({ session, userId, busy, disabled, onSave, o
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [composing, setComposing] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const submitLock = useRef(false);
   const latest = useRef(text);
   const revision = useRef(item.revision);
   const serverText = useRef(item.draft);
@@ -66,10 +68,10 @@ export default function RecallInput({ session, userId, busy, disabled, onSave, o
   }, [flushRef, save, conflict, composing]);
 
   useEffect(() => {
-    if (composing || conflict || disabled || text === serverText.current) return;
+    if (composing || conflict || disabled || busy || submitting || text === serverText.current) return;
     const timer = window.setTimeout(() => { void save().catch(() => undefined); }, 800);
     return () => window.clearTimeout(timer);
-  }, [text, composing, conflict, disabled, save]);
+  }, [text, composing, conflict, disabled, busy, submitting, save]);
 
   function edit(value: string) {
     latest.current = value;
@@ -80,11 +82,16 @@ export default function RecallInput({ session, userId, busy, disabled, onSave, o
   }
 
   async function submit() {
-    await queue.current.catch(() => undefined);
+    if (submitLock.current || busy || disabled || composing || conflict || !latest.current.trim()) return;
+    submitLock.current = true;
+    setSubmitting(true);
     try {
+      await queue.current.catch(() => undefined);
+      if (!alive.current) return;
       await onSubmit(latest.current);
       removeLocalDraft(userId, session.id, item.id);
     } catch { /* Parent shows the request error; keep the local draft. */ }
+    finally { submitLock.current = false; if (alive.current) setSubmitting(false); }
   }
 
   return <>
@@ -96,12 +103,15 @@ export default function RecallInput({ session, userId, busy, disabled, onSave, o
         <button type="button" onClick={() => { setConflict(false); edit(latest.current); }}>현재 초안 사용</button>
       </div>
     </div>}
-    <label htmlFor="recall-answer"><p>자료를 보지 않고 핵심을 설명해 주세요.</p></label>
-    <textarea id="recall-answer" value={text} maxLength={4000} disabled={busy || disabled}
+    <label className="learning-answer-label" htmlFor="recall-answer">내 설명</label>
+    <p id="recall-instruction" className="learning-caption">기억나는 핵심을 내 말로 설명해 주세요. 필요하면 아래에서 힌트를 볼 수 있어요.</p>
+    <textarea id="recall-answer" value={text} maxLength={4000} disabled={busy || disabled || submitting} aria-describedby="recall-instruction recall-save-status"
       onChange={event => edit(event.target.value)} onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} />
-    <p className="learning-muted" aria-live="polite" style={{ fontSize: 13 }}>
+    <p id="recall-save-status" className="learning-caption learning-save-status" aria-live="polite">
       {text.length.toLocaleString()} / 4,000자 · {saveError || (saving ? '저장 중…' : text === item.draft ? '저장됨' : '임시 저장됨')}
     </p>
-    <button type="button" className="primary" disabled={busy || disabled || composing || conflict || !text.trim()} onClick={() => { void submit(); }}>설명 제출</button>
+    {help && <fieldset className="learning-recall-help" aria-label="작성 중 도움말" disabled={busy || disabled || submitting}>{help}</fieldset>}
+    <div className="learning-actions learning-recall-submit"><button type="button" className="primary" disabled={busy || disabled || submitting || composing || conflict || !text.trim()} onClick={() => { void submit(); }}>설명 제출</button>
+      <span className="learning-caption">제출한 설명을 피드백과 비교해요.</span></div>
   </>;
 }

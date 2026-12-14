@@ -92,7 +92,8 @@ def allowed(bundle):
     elif phase in {"recall_feedback", "check_feedback", "repair"}:
         actions += ["advance", "help"]
     op = model_operation(bundle)
-    if (item["data"].get("evaluation_error") or
+    if phase in {"recall_evaluating", "recall_feedback", "repair"} and (
+            item["data"].get("evaluation_error") or
             (phase == "recall_evaluating" and op and expired(op)) or
             any(c["status"] == "uncertain" for c in item["data"].get("feedback", {}).get("criteria", []))):
         actions += ["self_check", "help"]
@@ -117,7 +118,8 @@ def public_view(bundle):
                    "self_check": data.get("self_check"),
                    "check": {"question": concept["check"]["question"], "options": concept["check"]["options"]}
                    if show_check else None,
-                   "check_result": data.get("check_result") if show_check else None,
+                   "check_result": data.get("check_result")
+                   if item["phase"] in {"check_feedback", "done"} else None,
                    "reported": bool(data.get("report"))}
     operation = None
     if op:

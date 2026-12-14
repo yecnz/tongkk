@@ -64,11 +64,11 @@ it('runs preparation, recall, feedback, hints, check, next concept and results',
   const feedback = state('recall_feedback'); feedback.current!.draft = '내 설명입니다.';
   feedback.current!.feedback = { criteria: [{ criterion_id: 'criterion', status: 'missing', student_quote: '', reason: '원인 설명이 빠졌어요.', source_refs: [{ unit_id: 'u0', quote: '원문 근거' }] }] };
   next(feedback); await poll(); expect(container.textContent).toContain('빠짐');
-  expect(container.textContent).not.toContain('모범 설명');
+  expect(button('모범 설명과 비교하기').disabled).toBe(false);
   const help = structuredClone(response); help.current!.help.hint1 = '첫 단계 힌트입니다.'; next(help); await click('첫 힌트');
   expect(container.textContent).toContain('첫 단계 힌트입니다.'); expect(button('다음 힌트').disabled).toBe(false);
   const hint2 = structuredClone(response); hint2.current!.help.hint2 = '두 번째 힌트입니다.'; next(hint2); await click('다음 힌트');
-  expect(button('모범 설명').disabled).toBe(false);
+  expect(button('모범 설명과 비교하기').disabled).toBe(false);
   const check = state('check_answering'); check.current!.check = { question: '표현을 바꾼 문제', options: ['보기 하나', '보기 둘'] };
   next(check); await click('확인 문제 풀기 →'); expect(container.textContent).not.toContain('빠짐'); expect(button('답안 제출').disabled).toBe(true);
   await act(async () => (container.querySelector('input[name="check"][value="1"]') as HTMLInputElement).click());
@@ -121,7 +121,7 @@ it('shows help immediately and reveals the source with one click, without an acc
 it('lets a failed evaluation use reference and self check without claiming AI grading', async () => {
   const failed = state('recall_feedback'); failed.current!.evaluation_error = true; failed.allowed_actions.push('self_check'); await render(failed);
   expect(container.textContent).toContain('오답으로 처리하지 않았어요');
-  const reference = structuredClone(response); reference.current!.help.reference = '모범 설명 본문'; next(reference); await click('모범 설명');
+  const reference = structuredClone(response); reference.current!.help.reference = '모범 설명 본문'; next(reference); await click('모범 설명과 비교하기');
   const self = structuredClone(response); self.current!.phase = 'repair'; self.current!.self_check = 'needs_review'; next(self); await click('추가 확인이 필요해요');
   expect(container.textContent).toContain('AI 평가와 별도로'); expect(request.mock.calls.at(-1)?.[2]).toMatchObject({ action: 'self_check', self_check: 'needs_review' });
 });
@@ -194,4 +194,152 @@ it('keeps feedback evidence collapsed and preserves exact student and source quo
   await act(async () => evidence.querySelector('summary')!.click());
   expect(evidence.open).toBe(true);
   expect(evidence.textContent).toContain('내가 쓴 원래 문장'); expect(evidence.textContent).toContain('원문의 조건과 수식 t > 0');
+});
+
+it('keeps the question and submitted answer visible while evaluating and comparing feedback', async () => {
+  const evaluating = state('recall_evaluating'); evaluating.allowed_actions = standard;
+  evaluating.current!.draft = '평가 중에도 남아 있어야 하는 내 설명';
+  evaluating.operation = { id: 'eval', kind: 'evaluate', status: 'running', retryable: false, error_code: null };
+  await render(evaluating);
+  const answer = container.querySelector('[aria-label="내가 작성한 설명"]')!;
+  expect(answer.textContent).toContain(evaluating.current!.draft);
+  expect(answer.closest('details')).toBeNull();
+  expect(container.querySelector('[aria-label="설명할 질문"]')?.textContent).toContain(evaluating.current!.question);
+  const heading = container.querySelector('h1')!;
+  const focus = vi.spyOn(heading, 'focus');
+  heading.scrollIntoView = vi.fn();
+  const feedback = structuredClone(evaluating); feedback.current!.phase = 'recall_feedback'; feedback.operation = null;
+  feedback.allowed_actions = [...standard, 'advance', 'help'];
+  feedback.current!.feedback = { criteria: [{ criterion_id: 'c', status: 'missing', student_quote: '', reason: '원인을 더 설명해 보세요.', source_refs: [] }] };
+  next(feedback); await poll();
+  expect(container.querySelector('[aria-label="내가 작성한 설명"]')?.textContent).toContain(evaluating.current!.draft);
+  expect(container.querySelector('[aria-label="내 설명 피드백"]')?.textContent).toContain('원인을 더 설명해 보세요.');
+  expect(focus).not.toHaveBeenCalled(); expect(heading.scrollIntoView).not.toHaveBeenCalled();
+  expect(container.querySelectorAll('.learning-activity button.primary')).toHaveLength(1);
+});
+
+it('keeps progressive hints next to the input and offers direct reference comparison after submission', async () => {
+  await render(state());
+  expect(container.querySelector('.learning-activity [aria-label="도움 받기"]')).not.toBeNull();
+  expect(container.querySelector('.learning-aside [aria-label="도움 받기"]')).toBeNull();
+  expect([...container.querySelectorAll('button')].some(b => b.textContent?.includes('모범 설명'))).toBe(false);
+  const first = structuredClone(response); first.current!.help.hint1 = '첫 힌트 내용'; next(first); await click('첫 힌트');
+  expect([...container.querySelectorAll('button')].some(b => b.textContent?.includes('모범 설명'))).toBe(false);
+  const second = structuredClone(response); second.current!.help.hint2 = '둘째 힌트 내용'; next(second); await click('다음 힌트');
+  expect(button('모범 설명').disabled).toBe(false);
+  await act(async () => root.unmount()); root = createRoot(container);
+  await render(state('recall_feedback'));
+  const reference = structuredClone(response); reference.current!.help.reference = '내 답변과 비교할 모범 설명'; next(reference);
+  await click('모범 설명과 비교하기');
+  expect(request.mock.calls.at(-1)?.[2]).toMatchObject({ help_type: 'reference' });
+  expect(container.querySelector('[aria-label="도움 받기"]')?.textContent).toContain('내 답변과 비교할 모범 설명');
+});
+
+it('flushes a pending draft before requesting help once, using the saved revision without moving the input', async () => {
+  await render(state()); await type('저장 전에 힌트를 열어도 보존할 문장');
+  const input = container.querySelector('textarea')!;
+  input.focus(); input.setSelectionRange(4, 7);
+  const heading = container.querySelector('h1')!;
+  const focus = vi.spyOn(heading, 'focus'); heading.scrollIntoView = vi.fn();
+  let resolveDraft!: (value: Session) => void;
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/draft')) return new Promise<Session>(resolve => { resolveDraft = resolve; });
+    const helped = structuredClone(response); helped.revision++; helped.current!.revision++;
+    helped.current!.help.hint1 = '저장 뒤에 확인한 힌트'; response = helped; return helped;
+  });
+  await click('첫 힌트');
+  expect(request.mock.calls.at(-1)?.[1]).toBe('PATCH');
+  expect(request.mock.calls.at(-1)?.[2]).toMatchObject({ text: input.value, expected_item_revision: 1 });
+  await click('첫 힌트'); await click('관련 원문 보기');
+  expect(request.mock.calls.filter(([path]) => path.endsWith('/help'))).toHaveLength(0);
+  const saved = structuredClone(response); saved.revision = 2; saved.current!.revision = 2; saved.current!.draft = input.value; response = saved;
+  await act(async () => { resolveDraft(saved); });
+  const helps = request.mock.calls.filter(([path]) => path.endsWith('/help'));
+  expect(helps).toHaveLength(1); expect(helps[0][2]).toMatchObject({ expected_revision: 2, help_type: 'hint1' });
+  expect(container.querySelector('textarea')).toBe(input);
+  expect(input.value).toBe('저장 전에 힌트를 열어도 보존할 문장'); expect([input.selectionStart, input.selectionEnd]).toEqual([4, 7]);
+  expect(input.disabled).toBe(false); expect(focus).not.toHaveBeenCalled(); expect(heading.scrollIntoView).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain('초안과 서버 답변이 다릅니다');
+});
+
+it('does not request help when saving fails or IME composition is still active, preserving the draft', async () => {
+  await render(state()); await type('아직 작성 중인 설명');
+  request.mockRejectedValueOnce(new LearningApiError('초안 저장에 실패했어요', 503, 'UNAVAILABLE'));
+  await click('첫 힌트');
+  expect(request.mock.calls.filter(([path]) => path.endsWith('/help'))).toHaveLength(0);
+  expect(container.textContent).toContain('초안 저장에 실패했어요');
+  expect(container.querySelector('textarea')?.value).toBe('아직 작성 중인 설명');
+  expect(localStorage.getItem(draftKey('user', 'session', 'item-1'))).toContain('아직 작성 중인 설명');
+  const calls = request.mock.calls.length;
+  await act(async () => container.querySelector('textarea')!.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })));
+  await click('첫 힌트');
+  expect(request).toHaveBeenCalledTimes(calls); expect(button('설명 제출').disabled).toBe(true);
+  expect(container.textContent).toContain('입력을 먼저 마무리해 주세요');
+  await act(async () => container.querySelector('textarea')!.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })));
+  expect(button('설명 제출').disabled).toBe(false);
+});
+
+it('keeps previously revealed help available during checks without requesting forbidden new help', async () => {
+  const check = state('check_answering'); check.allowed_actions = [...standard, 'submit', 'skip'];
+  check.current!.draft = '앞에서 제출한 내 설명'; check.current!.help = { hint1: '이미 확인한 첫 힌트', reference: '이미 확인한 모범 설명', source: '이미 확인한 원문' };
+  check.current!.check = { question: '확인 질문', options: ['선택지 하나', '선택지 둘'] };
+  await render(check);
+  const disclosure = container.querySelector('.learning-help-record') as HTMLDetailsElement;
+  expect(disclosure.open).toBe(false);
+  const calls = request.mock.calls.length;
+  await act(async () => disclosure.querySelector('summary')!.click());
+  expect(disclosure.open).toBe(true); expect(disclosure.textContent).toContain('이미 확인한 모범 설명');
+  expect(disclosure.querySelectorAll('button')).toHaveLength(0); expect(request).toHaveBeenCalledTimes(calls);
+  const record = container.querySelector('.learning-flow-record:not(.learning-help-record)') as HTMLDetailsElement;
+  expect(record.open).toBe(false); expect(record.textContent).toContain('앞에서 제출한 내 설명');
+  expect(container.querySelector('[aria-label="확인 문제 정답과 해설"]')).toBeNull();
+});
+
+it('allows check-stage help only when permitted and never exposes check answers before submission', async () => {
+  const check = state('check_answering'); check.current!.check = { question: '확인 질문', options: ['선택지 하나', '선택지 둘'] };
+  // Even a stale result in a check-answering snapshot must not disclose its answer.
+  check.current!.check_result = { selected: 1, answer_index: 0, correct: false, explanation: '제출 전에는 숨길 정답 해설' };
+  await render(check);
+  const disclosure = container.querySelector('.learning-help-record') as HTMLDetailsElement;
+  await act(async () => disclosure.querySelector('summary')!.click());
+  const helped = structuredClone(response); helped.current!.help.hint1 = '확인 중에도 허용된 설명 힌트'; next(helped); await click('첫 힌트');
+  expect(request.mock.calls.at(-1)?.[2]).toMatchObject({ help_type: 'hint1' });
+  expect(container.querySelector('.learning-option.is-correct')).toBeNull();
+  expect(container.querySelector('.learning-option.is-incorrect')).toBeNull();
+  expect(container.querySelector('input[name="check"]:checked')).toBeNull();
+  expect(container.textContent).not.toContain('제출 전에는 숨길 정답 해설');
+  expect(container.querySelector('[aria-label="확인 문제 정답과 해설"]')).toBeNull();
+});
+
+it('locks repeated submit and help while an in-flight autosave finishes', async () => {
+  await render(state()); await type('저장 중에 제출할 설명');
+  let resolveDraft!: (value: Session) => void;
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/draft')) return new Promise<Session>(resolve => { resolveDraft = resolve; });
+    const evaluating = structuredClone(response); evaluating.current!.phase = 'recall_evaluating';
+    evaluating.current!.draft = '저장 중에 제출할 설명'; evaluating.revision++; evaluating.allowed_actions = standard;
+    return evaluating;
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(800));
+  await click('설명 제출'); await click('설명 제출'); await click('첫 힌트');
+  expect(request.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(0);
+  const saved = structuredClone(response); saved.revision++; saved.current!.revision++; saved.current!.draft = '저장 중에 제출할 설명'; response = saved;
+  await act(async () => { resolveDraft(saved); });
+  const posts = request.mock.calls.filter(([, method]) => method === 'POST');
+  expect(posts).toHaveLength(1); expect(posts[0][0]).toBe('/session/answers');
+  expect(posts[0][2]).toMatchObject({ answer: '저장 중에 제출할 설명', expected_revision: 2 });
+  expect(container.querySelector('[aria-label="내가 작성한 설명"]')?.textContent).toContain('저장 중에 제출할 설명');
+});
+
+it.each(['첫 힌트', '설명 제출'])('does not send %s after the session unmounts during a draft save', async label => {
+  await render(state()); await type('화면을 떠나도 기기에 남겨 둘 초안');
+  let resolveDraft!: (value: Session) => void;
+  request.mockImplementation(async () => new Promise<Session>(resolve => { resolveDraft = resolve; }));
+  await act(async () => vi.advanceTimersByTimeAsync(800));
+  await click(label);
+  await act(async () => root.unmount()); root = createRoot(container);
+  const saved = structuredClone(response); saved.revision++; saved.current!.revision++; saved.current!.draft = '화면을 떠나도 기기에 남겨 둘 초안';
+  await act(async () => { resolveDraft(saved); });
+  expect(request.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(0);
+  expect(localStorage.getItem(draftKey('user', 'session', 'item-1'))).toContain('화면을 떠나도 기기에 남겨 둘 초안');
 });

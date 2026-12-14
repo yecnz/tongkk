@@ -6,12 +6,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const request = vi.hoisted(() => vi.fn());
 vi.mock('../../AuthContext', () => ({ useAuth: () => ({ user: { id: 'user' } }) }));
 vi.mock('../../services/courses', () => ({ fetchCourses: async () => [{ id: 'course-id', name: '테스트' }] }));
-vi.mock('../../services/materials', () => ({ loadCourseMaterialsFromServer: async () => [{ id: 'material-id', name: '강의 자료' }] }));
+vi.mock('../../services/materials', () => ({ loadCourseMaterialsFromServer: async () => [
+  { id: 'material-id', name: '강의 자료' }, { id: 'second-material', name: '다른 자료' },
+] }));
 vi.mock('../../services/learningSessions', async importOriginal => ({
   ...await importOriginal<typeof import('../../services/learningSessions')>(), learningRequest: request,
 }));
 vi.mock('./LearningResume', () => ({ default: () => null }));
 vi.mock('./ReviewOverview', () => ({ default: () => null }));
+vi.mock('./LearningHistory', () => ({ default: () => null }));
 import LearningSession from '../../pages/LearningSession';
 import { LearningApiError } from '../../services/learningSessions';
 let root: Root;
@@ -42,6 +45,24 @@ async function start() {
     button.click();
   });
 }
+function rangeInput() { return container.querySelector<HTMLInputElement>('#learning-scope-range')!; }
+async function enterRange(value: string) {
+  await act(async () => {
+    const input = rangeInput();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+async function selectMaterial(label: string) {
+  await act(async () => (container.querySelector('[role="combobox"][aria-label="자료"]') as HTMLButtonElement).click());
+  await act(async () => {
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(node => node.textContent === label)!;
+    option.click();
+  });
+}
+function scopesResponse(units: { id: string; label: string; page: number | null; chars: number }[], source_hash = 'source-hash') {
+  return { material_name: '강의 자료', source_hash, total_chars: units.reduce((sum, unit) => sum + unit.chars, 0), max_chars: 12000, units };
+}
 
 it('submits the chosen mode, time and concept count with the selected material scope', async () => {
   await render();
@@ -61,10 +82,124 @@ it('locks settings after an ambiguous failure and replays the identical start re
   await start();
   const first = request.mock.calls.find(call => call[1] === 'POST')![2];
   expect((container.querySelector('input[name="learning-mode"]') as HTMLInputElement).matches(':disabled')).toBe(true);
+  expect(rangeInput().disabled).toBe(true);
   expect(container.querySelector('[role="alert"]')?.textContent).toContain('일시적인 서버 오류');
   expect(container.textContent).toContain('이전 요청 결과 확인');
   await start();
   const creates = request.mock.calls.filter(call => call[1] === 'POST');
   expect(creates[1][2]).toEqual(first);
   expect(container.textContent).toContain('학습 시작됨');
+});
+
+it('shows seven unique pages without checkboxes and submits page 1 with both source parts counted', async () => {
+  const scopes = scopesResponse([
+    ...Array.from({ length: 7 }, (_, index) => ({ id: `native-${index + 1}`, label: `${index + 1}페이지`, page: index + 1, chars: 100 })),
+    ...Array.from({ length: 7 }, (_, index) => ({ id: `visual-${index + 1}`, label: `${index + 1}페이지`, page: index + 1, chars: 200 })),
+  ]);
+  request.mockImplementation(async (path: string) => path.startsWith('/scopes?') ? scopes : { id: 'created' });
+  await render();
+  expect(container.querySelector('input[type="checkbox"]')).toBeNull();
+  expect(container.querySelector('#learning-scope-hint')?.textContent).toContain('7페이지 · 입력 가능: 1-7');
+  await enterRange('1');
+  expect(container.querySelector('#learning-scope-count')?.textContent).toContain('302 / 12,000자');
+  await start();
+  expect(request.mock.calls.find(call => call[1] === 'POST')![2]).toMatchObject({
+    source_hash: 'source-hash', scope: { type: 'pages', pages: [1] },
+  });
+});
+
+it('rejects malformed, missing and enormous page ranges before creating a session', async () => {
+  await render();
+  for (const value of ['1,,2', '2', '1-1000000000']) {
+    await enterRange(value);
+    expect(rangeInput().getAttribute('aria-invalid')).toBe('true');
+    await start();
+  }
+  expect(request.mock.calls.some(call => call[1] === 'POST')).toBe(false);
+  await enterRange(' 전체 ');
+  expect(rangeInput().getAttribute('aria-invalid')).toBe('false');
+  await start();
+  expect(request.mock.calls.find(call => call[1] === 'POST')![2]).toMatchObject({ scope: { type: 'all' } });
+});
+
+it('does not bypass the source limit when one page contains multiple source units', async () => {
+  const scopes = scopesResponse([
+    { id: 'native-1', label: '1페이지', page: 1, chars: 8000 },
+    { id: 'visual-1', label: '1페이지', page: 1, chars: 4000 },
+  ]);
+  request.mockImplementation(async (path: string) => path.startsWith('/scopes?') ? scopes : { id: 'created' });
+  await render();
+  await enterRange('1');
+  expect(container.querySelector('#learning-scope-count')?.textContent).toContain('12,002 / 12,000자');
+  expect(container.querySelector('#learning-scope-error')?.textContent).toContain('범위를 줄여');
+  await start();
+  expect(request.mock.calls.some(call => call[1] === 'POST')).toBe(false);
+});
+
+it('uses original unit numbers for text files without inventing page numbers', async () => {
+  const scopes = scopesResponse([
+    { id: 'u0', label: '첫 단원', page: null, chars: 100 },
+    { id: 'u102', label: '둘째 단원', page: null, chars: 200 },
+    { id: 'u304', label: '셋째 단원', page: null, chars: 300 },
+  ]);
+  request.mockImplementation(async (path: string) => path.startsWith('/scopes?') ? scopes : { id: 'created' });
+  await render();
+  expect(container.querySelector('label[for="learning-scope-range"]')?.textContent).toBe('원문 구간 범위');
+  expect(container.textContent).toContain('페이지 정보가 없는 자료');
+  expect(container.querySelectorAll('.learning-unit-reference li')).toHaveLength(3);
+  await enterRange('2-3');
+  await start();
+  expect(request.mock.calls.find(call => call[1] === 'POST')![2]).toMatchObject({
+    scope: { type: 'units', unit_ids: ['u102', 'u304'] },
+  });
+});
+
+it('locks the range during creation and after an ambiguous response, preserving scope and idempotency', async () => {
+  await render();
+  await enterRange('1');
+  let rejectCreate!: (error: Error) => void;
+  request.mockImplementationOnce(() => new Promise((_, reject) => { rejectCreate = reject; }));
+  await start();
+  expect(rangeInput().disabled).toBe(true);
+  expect(container.textContent).toContain('학습을 여는 중');
+  await act(async () => rejectCreate(new LearningApiError('결과 확인 필요', 503, 'UNAVAILABLE')));
+  expect(rangeInput().disabled).toBe(true);
+  const first = request.mock.calls.find(call => call[1] === 'POST')![2];
+  expect(first).toMatchObject({ scope: { type: 'pages', pages: [1] }, source_hash: 'source-hash' });
+  await start();
+  expect(request.mock.calls.filter(call => call[1] === 'POST')[1][2]).toEqual(first);
+});
+
+it('resets the range and uses the new source hash after changing material', async () => {
+  request.mockImplementation(async (path: string) => path.startsWith('/scopes?')
+    ? path.includes('second-material')
+      ? scopesResponse([{ id: 'second-8', label: '8페이지', page: 8, chars: 200 }], 'second-hash')
+      : scopesResponse([{ id: 'first-1', label: '1페이지', page: 1, chars: 100 }])
+    : { id: 'created' });
+  await render();
+  await enterRange('1');
+  await selectMaterial('다른 자료');
+  expect(rangeInput().value).toBe('');
+  expect(container.querySelector('#learning-scope-hint')?.textContent).toContain('입력 가능: 8');
+  await enterRange('8');
+  await start();
+  expect(request.mock.calls.find(call => call[1] === 'POST')![2]).toMatchObject({
+    material_id: 'second-material', source_hash: 'second-hash', scope: { type: 'pages', pages: [8] },
+  });
+});
+
+it('ignores a stale scope response from the previous material', async () => {
+  let resolvePrevious!: (value: ReturnType<typeof scopesResponse>) => void;
+  request.mockImplementation((path: string) => {
+    if (path.startsWith('/scopes?')) return path.includes('second-material')
+      ? Promise.resolve(scopesResponse([{ id: 'second-8', label: '8페이지', page: 8, chars: 200 }], 'second-hash'))
+      : new Promise(resolve => { resolvePrevious = resolve; });
+    return Promise.resolve({ id: 'created' });
+  });
+  await render();
+  await selectMaterial('다른 자료');
+  await act(async () => resolvePrevious(scopesResponse([{ id: 'stale-1', label: '1페이지', page: 1, chars: 100 }], 'old-hash')));
+  expect(container.querySelector('#learning-scope-hint')?.textContent).toContain('입력 가능: 8');
+  await start();
+  expect(request.mock.calls.find(call => call[1] === 'POST')![2]).toMatchObject({ source_hash: 'second-hash' });
 });

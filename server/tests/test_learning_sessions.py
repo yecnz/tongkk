@@ -160,6 +160,75 @@ def test_evaluation_error_keeps_answer_and_allows_self_check():
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("fallback", ["failed", "uncertain", "expired"])
+def test_self_check_cannot_reopen_a_check_after_recall_fallback(fallback):
+    async def scenario():
+        service, b = await ready(1)
+        session_id, item_id = b["session"]["id"], b["items"][0]["id"]
+        service.generator.fail_evaluate = fallback == "failed"
+        if fallback == "uncertain":
+            evaluate = service.generator.evaluate
+
+            async def uncertain(*args):
+                output, metrics = await evaluate(*args)
+                output["criteria"][0]["status"] = "uncertain"
+                return output, metrics
+
+            service.generator.evaluate = uncertain
+        b, operation = await service.command(USER, session_id, "answers", cmd(
+            b, Answer, item_id=item_id, kind="recall", answer="보존할 설명"))
+        if fallback == "expired":
+            service.repo.bundles[session_id]["operations"][-1]["lease_expires_at"] = (
+                now() - timedelta(seconds=1)).isoformat()
+        else:
+            await service.run(USER, session_id, operation)
+        b = await service.repo.load(USER, session_id)
+        assert "self_check" in public_view(b)["allowed_actions"]
+        b, _ = await service.command(USER, session_id, "help", cmd(
+            b, Help, item_id=item_id, help_type="reference"))
+        b, _ = await service.command(USER, session_id, "actions", cmd(
+            b, Action, action="self_check", self_check="needs_review"))
+        assert b["items"][0]["phase"] == "repair"
+        assert public_view(b)["current"]["draft"] == "보존할 설명"
+        assert public_view(b)["current"]["self_check"] == "needs_review"
+
+        b, _ = await service.command(USER, session_id, "actions", cmd(b, Action, action="advance"))
+        for phase in ("check_answering", "check_feedback"):
+            assert b["items"][0]["phase"] == phase
+            assert "self_check" not in public_view(b)["allowed_actions"]
+            with pytest.raises(HTTPException) as error:
+                await service.command(USER, session_id, "actions", cmd(
+                    b, Action, action="self_check", self_check="understood"))
+            assert error.value.detail["error_code"] == "INVALID_STATE"
+            assert await service.repo.load(USER, session_id) == b
+            if phase == "check_answering":
+                b, _ = await service.command(USER, session_id, "answers", cmd(
+                    b, Answer, item_id=item_id, kind="check", answer=1))
+        assert len([a for a in b["attempts"] if a["kind"] == "check"]) == 1
+        assert public_view(b)["current"]["check_result"]["correct"] is False
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("phase,visible", [
+    ("recall_answering", False), ("repair", False), ("check_answering", False),
+    ("check_feedback", True), ("done", True),
+])
+def test_existing_check_result_is_only_public_after_submission(phase, visible):
+    async def scenario():
+        _service, b = await ready(1)
+        item = b["items"][0]
+        item["phase"] = phase
+        result = {"selected": 1, "answer_index": 0, "correct": False,
+                  "explanation": "제출 후에만 볼 수 있는 정답 해설"}
+        item["data"]["check_result"] = result
+        view = SessionView.model_validate(public_view(b)).model_dump()
+        assert view["current"]["check_result"] == (result if visible else None)
+        if not visible:
+            assert "answer_index" not in str(view)
+            assert result["explanation"] not in str(view)
+    asyncio.run(scenario())
+
+
 def test_pause_during_evaluation_preserves_result_and_pause():
     async def scenario():
         service, b = await ready()
