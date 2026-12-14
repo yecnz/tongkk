@@ -10,6 +10,7 @@ import { clearLearningDrafts } from "./services/learningSessions";
 import { AuthActionError, authErrorMessage, authResponseError, cleanAuthCallbackUrl, readAuthCallback } from "./services/authFlow";
 import { sendAuthEmail } from "./services/authEmails";
 import { syncMaterialFileCacheUser } from "./services/materialFileCache";
+import { syncDocumentPreviewUser } from "./services/documentPreviewCache";
 import { syncPrivateSessionUser } from "./services/privateSession";
 import { verifyPasswordRecovery, type PasswordRecoveryGrant } from "./services/passwordRecovery";
 
@@ -71,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const syncCachesWithUser = (nextSession: Session | null) => {
       const nextUserId = nextSession?.user?.id ?? null;
       void syncMaterialFileCacheUser(nextUserId);
+      syncDocumentPreviewUser(nextUserId);
       syncPrivateSessionUser(nextUserId);
       if (lastUserIdRef.current !== nextUserId) {
         if (lastUserIdRef.current) clearLearningDrafts(lastUserIdRef.current);

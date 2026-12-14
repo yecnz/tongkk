@@ -19,7 +19,7 @@ import { useUploadScope, UploadScopeChangedError, type UploadOperation } from ".
 import { getPdfPageCount } from "../services/pdfPageCount";
 import { loadSummariesFromServer, saveSummaryToServer, type SavedSummary } from "../services/summaries";
 import type { SavedQuizSet } from "../services/quizSets";
-import { appendCourseMaterials, combineMaterialsMarkdown, deleteCourseMaterialFromServer, getFileMaterialId, loadCourseMaterialsFromServer, saveCourseMaterials, uploadCourseMaterialFile, MAX_ORIGINAL_FILE_BYTES, type CourseMaterial } from "../services/materials";
+import { appendCourseMaterials, combineMaterialsMarkdown, deleteCourseMaterialFromServer, getFileMaterialId, loadCourseMaterialsFromServer, uploadCourseMaterialFile, MAX_ORIGINAL_FILE_BYTES, type CourseMaterial } from "../services/materials";
 import { MaterialDeleteConfirmModal } from "../components/MaterialDeleteConfirmModal";
 import { hasPageMarkers } from "../utils/pageMarkers";
 import { saveResumePoint } from "../services/dashboardState";
@@ -958,17 +958,26 @@ export default function Summary() {
       updatedAt: Date.now(),
     };
 
+    const operation = beginUpload();
+    if (!operation) return;
+    setUploading(true);
+    setExtractError("");
     try {
-      const nextMaterials = [material, ...materials];
-      await saveCourseMaterials(selectedCourse, nextMaterials);
+      await operation.assertCurrent();
+      const nextMaterials = await appendCourseMaterials(selectedCourse, [material], operation.ownerId);
+      await operation.assertCurrent();
       setMaterials(nextMaterials);
       setSelectedMaterialIds(prev => Array.from(new Set([...prev, material.id])));
-      setPreparationNotice(await prepareUploadedMaterials(selectedCourse, [material], autoPreparationKinds));
       setTextMaterialTitle("");
       setTextMaterialContent("");
       setSearched(true);
+      const notice = await prepareUploadedMaterials(selectedCourse, [material], autoPreparationKinds);
+      if (operation.isCurrent()) setPreparationNotice(notice);
     } catch (err) {
-      setExtractError(err instanceof Error ? err.message : "텍스트 자료 추가 실패");
+      if (operation.isCurrent()) setExtractError(err instanceof Error ? err.message : "텍스트 자료 추가 실패");
+    } finally {
+      operation.finish();
+      if (operation.isCurrent()) setUploading(false);
     }
   };
 
@@ -1625,12 +1634,14 @@ export default function Summary() {
                   <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 20 }}>
                     <input
                       value={textMaterialTitle}
+                      disabled={uploading || isExtracting}
                       onChange={e => setTextMaterialTitle(e.target.value)}
                       placeholder="자료 이름 (예: 3주차 강의 노트)"
                       style={{ padding: "12px 13px", borderRadius: 10, border: `1px solid ${BORDER_COLOR}`, fontSize: 13, outline: "none" }}
                     />
                     <textarea
                       value={textMaterialContent}
+                      disabled={uploading || isExtracting}
                       onChange={e => setTextMaterialContent(e.target.value)}
                       placeholder="강의 스크립트나 노트를 붙여넣어 주세요..."
                       rows={8}
@@ -1639,7 +1650,7 @@ export default function Summary() {
                     <button
                       type="button"
                       onClick={handleAddTextMaterial}
-                      disabled={!textMaterialTitle.trim() || !textMaterialContent.trim()}
+                      disabled={uploading || isExtracting || !textMaterialTitle.trim() || !textMaterialContent.trim()}
                       style={{
                         padding: "11px 0",
                         borderRadius: 10,

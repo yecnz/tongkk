@@ -12,6 +12,8 @@ import { createCourseMaterialFileUrl, MAX_ORIGINAL_FILE_BYTES, type CourseMateri
 import { AITutorDrawer } from "../../components/AITutorDrawer";
 import { PdfViewer } from "../../components/PdfViewer";
 import { createPdfPreviewFromUrl } from "../../services/documentPreview";
+import { documentPreviewSlot } from "../../services/documentPreviewCache";
+import { useAuth } from "../../AuthContext";
 import { fetchMaterialFile } from "../../services/materialFileCache";
 import { SelectionAskButton } from "./SelectionAskButton";
 import { FormattedAiText, SummaryContentView } from "./SummaryContent";
@@ -140,7 +142,6 @@ const TutorSplitDivider = ({ onPointerDown }: { onPointerDown: (event: ReactPoin
 // 변환된 PPT/PPTX 미리보기(PDF blob)를 자료별로 보관해, 같은 자료를 다시 열 때
 // 원본 다운로드와 백엔드 변환을 반복하지 않는다. objectURL은 페이지가 살아있는 동안 유효하므로
 // revoke하지 않고 재사용한다(자료 id = 파일명+크기라 내용이 바뀌면 키도 달라진다).
-const pptPreviewUrlCache = new Map<string, string>();
 
 // 자료 상세에서 삭제 확인 모달이 다루는 대상(요약 또는 퀴즈 세트).
 type DeleteTarget =
@@ -165,6 +166,7 @@ export const MaterialDetailView = ({
   onTabChange,
   onRequestDelete,
 }: MaterialDetailViewProps) => {
+  const { user } = useAuth();
   const learningNavigate = useNavigate();
   const [activeTab, setActiveTab] = useState<MaterialDetailTab>(initialTab);
   const [fileUrl, setFileUrl] = useState<string | null>(null);
@@ -299,7 +301,7 @@ export const MaterialDetailView = ({
 
     // 원본 탭을 실제로 열었을 때만 변환한다. 예전엔 자료에 들어서기만 해도(요약 탭 포함)
     // 원본 PPT/DOCX를 통째로 받아 변환해 Egress를 크게 낭비했다.
-    if (activeTab !== "original" || !fileUrl || !(isPresentation || isDocx)) {
+    if (activeTab !== "original" || !fileUrl || !user || !(isPresentation || isDocx)) {
       setPreviewLoading(false);
       return () => {
         ignore = true;
@@ -307,7 +309,9 @@ export const MaterialDetailView = ({
     }
 
     // 이미 변환해둔 미리보기가 있으면 원본 다운로드·변환 없이 바로 재사용한다.
-    const cachedPreview = pptPreviewUrlCache.get(material.id);
+    const slot = documentPreviewSlot({ userId: user.id, course: selectedCourse, materialId: material.id,
+      filePath: material.filePath, updatedAt: material.updatedAt });
+    const cachedPreview = slot.get();
     if (cachedPreview) {
       setPreviewPdfUrl(cachedPreview);
       setPreviewLoading(false);
@@ -320,8 +324,7 @@ export const MaterialDetailView = ({
     createPdfPreviewFromUrl(fileUrl, material.name, material.filePath)
       .then(url => {
         // 변환 결과는 페이지 생존 동안 재사용하므로 revoke하지 않고 캐시에 보관한다.
-        pptPreviewUrlCache.set(material.id, url);
-        if (!ignore) setPreviewPdfUrl(url);
+        if (slot.save(url) && !ignore) setPreviewPdfUrl(url);
       })
       .catch(err => {
         if (!ignore) setPreviewError(err instanceof Error ? err.message : "원본 미리보기 변환에 실패했습니다.");
@@ -333,7 +336,7 @@ export const MaterialDetailView = ({
     return () => {
       ignore = true;
     };
-  }, [activeTab, fileUrl, isPresentation, isDocx, material.id, material.name, material.filePath]);
+  }, [activeTab, fileUrl, isPresentation, isDocx, material.id, material.name, material.filePath, material.updatedAt, selectedCourse, user]);
 
   // 원본 이미지: 서명 URL은 새로고침마다 토큰이 바뀌어 브라우저 HTTP 캐시가 빗나간다.
   // filePath 기준 Cache Storage(fetchMaterialFile)로 받아 objectURL로 보여줘 재다운로드(Egress)를 막는다.
