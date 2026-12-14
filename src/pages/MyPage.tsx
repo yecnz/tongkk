@@ -1,4 +1,5 @@
 import BrandLogo from "../components/BrandLogo";
+import ChangePasswordModal from "../components/ChangePasswordModal";
 import SourceConnections from '../features/integrations/SourceConnections';
 import CalendarConnections from '../features/integrations/CalendarConnections';
 import LearningPreferences from '../features/review/LearningPreferences';
@@ -259,7 +260,7 @@ const SettingsModal = ({
             {emailDone ? (
               <>
                 <p style={{ margin: "0 0 16px" }}>
-                  이메일을 <strong>{trimmedEmail}</strong>(으)로 변경했어요. 과목·자료·요약·퀴즈 기록은 그대로 유지됩니다.
+                  <strong>{trimmedEmail}</strong>(으)로 변경하기 위한 확인 메일을 요청했어요. 메일의 안내에 따라 인증을 완료하면 반영됩니다. 과목·자료·요약·퀴즈 기록은 그대로 유지됩니다.
                 </p>
                 <button type="button" onClick={onClose} style={{
                   width: "100%", padding: "11px 0", borderRadius: 10, border: "none",
@@ -321,6 +322,7 @@ export default function MyPage() {
   };
   const [sidebar, setSidebar] = useSidebarOpen();
   const [showEdit, setShowEdit] = useState(false);
+  const [showPasswordChange, setShowPasswordChange] = useState(false);
   const [settingsDialog, setSettingsDialog] = useState<SettingsDialog>(null);
   const [profile, setProfile] = useState<UserProfile>({
     nickname: user?.email?.split("@")[0] || "학생",
@@ -411,6 +413,7 @@ export default function MyPage() {
     <div style={{ background: PAGE_BACKGROUND, minHeight: "100vh", fontFamily: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" }}>
       {sidebar && <Sidebar active="마이페이지" onNav={(item) => navigate(pageRoutes[item])} onClose={() => setSidebar(false)} />}
       {showEdit && <ProfileEditModal nickname={profile.nickname} avatarUrl={profile.avatarUrl} school={profile.school} department={profile.department} onSave={handleProfileSave} onClose={() => setShowEdit(false)} />}
+      {user && showPasswordChange && <ChangePasswordModal key={user.id} onClose={() => setShowPasswordChange(false)} />}
       <SettingsModal type={settingsDialog} onClose={() => setSettingsDialog(null)} onDeleteData={handleDeleteData} currentEmail={user?.email} onChangeEmail={updateEmail} />
 
       <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--color-border-soft)", display: "flex", alignItems: "center", gap: 16 }}>
@@ -464,6 +467,11 @@ export default function MyPage() {
                   border: "1px solid var(--color-border-soft)", background: "var(--color-card)", color: "var(--color-text)",
                   fontSize: 13, cursor: "pointer"
                 }}>이메일 변경</button>
+                <button type="button" onClick={() => { if (!requireAuth("비밀번호를 변경하려면 로그인이 필요해요")) return; setShowPasswordChange(true); }} style={{
+                  width: "100%", padding: "9px 0", borderRadius: 10, marginBottom: 8,
+                  border: "1px solid var(--color-border-soft)", background: "var(--color-card)", color: "var(--color-text)",
+                  fontSize: 13, cursor: "pointer"
+                }}>비밀번호 변경</button>
                 <button type="button" onClick={() => signOut().then(() => navigate("/", { replace: true }))} style={{
                   width: "100%", padding: "9px 0", borderRadius: 10,
                   border: "1px solid var(--color-border-soft)", background: "var(--color-card)", color: "var(--color-muted)",

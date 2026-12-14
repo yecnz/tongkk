@@ -277,11 +277,22 @@ python -m worker
 `SUPABASE_SECRET_KEY`와 모델 API 키, OAuth secret, 암호화 키는 **서버에만** 설정합니다. `ALLOW_NO_AUTH`는 운영에서 `false`를 유지합니다. 설명 학습용 서버 키가 없으면 해당 API는 설정 안내와 503을 반환합니다.
 
 <details>
-<summary>인증·비밀번호 재설정·로그인 제한 배포 설정</summary>
+<summary>가입·로그인·이메일 인증을 통한 비밀번호 변경</summary>
+
+| 작업 | 인증 흐름 |
+| --- | --- |
+| 회원가입 | 이메일·비밀번호 입력 → 인증 메일 없이 가입·즉시 로그인 |
+| 로그인 | 이메일·비밀번호 확인 → 로그인 |
+| 마이페이지 비밀번호 변경 | 가입 이메일로 메일 발송 → 링크 인증 → 새 비밀번호 설정 → 다시 로그인 |
+| 비밀번호 찾기 | 이메일 입력 → 복구 메일 링크 인증 → 새 비밀번호 설정 → 다시 로그인 |
 
 - Supabase **Authentication → URL Configuration**의 Site URL을 운영 프론트 주소로 지정하고 Redirect URLs에 `/auth`, `/auth/reset-password`를 등록합니다. 개발 주소도 사용하는 호스트·포트별로 추가합니다.
-- 비밀번호 재설정 메일은 `/auth/reset-password`로 돌아옵니다. 기존 `/auth`·`/` 복구 링크도 전용 화면으로 이동합니다. 만료 링크는 재발송을 요청할 수 있습니다.
-- Confirm email 설정에 따라 가입 후 인증 안내·재전송 또는 즉시 로그인을 제공합니다. 같은 종류·이메일의 메일 요청에는 60초 재전송 제한이 있습니다.
+- Supabase **Authentication → Sign In / Providers → Email**에서 **Confirm email을 끕니다**. 이메일·비밀번호 가입과 사용자 가입 허용은 켜 둡니다. 새 가입자는 인증 메일 없이 바로 로그인합니다. 프론트 배포만으로 호스팅 프로젝트의 설정이 변경되지는 않습니다.
+- 앱의 비밀번호 변경·비밀번호 찾기는 **이메일 링크 인증 → 새 비밀번호 입력 → 로그아웃 → 새 비밀번호로 로그인** 순서입니다. 가입 확인 메일을 꺼도 비밀번호 복구 메일용 SMTP는 필요합니다. 복구 메일 요청에는 60초 재전송 제한이 있습니다.
+- 복구 링크는 PKCE 방식으로 확인하므로 **메일을 요청했던 같은 브라우저·프로필에서** 열어야 합니다. 다른 기기에서 요청했거나 이전 방식으로 발급된 링크라면 현재 브라우저에서 새 메일을 요청합니다.
+- Supabase의 **Secure password change / Require reauthentication when changing password**와 **Require current password when changing password**는 모두 켭니다. 앱은 메일로 인증된 복구 세션만 비밀번호 변경에 사용합니다.
+- Supabase의 직접 Auth API에는 최근 24시간 이내 세션의 재인증 예외가 있어, 위 설정만으로 모든 직접 API 호출에 이메일을 강제하지는 못합니다. 앱에서 제공하는 변경 흐름은 매번 이메일 인증을 거칩니다.
+- [인증 흐름·배포 절차·기존 미인증 계정 처리](docs/auth-flows.md)를 따라 `node scripts/configure-auth-policy.mjs --check`로 설정을 확인하고, 검토 후 `--apply`로 적용할 수 있습니다. 이 스크립트는 사용자 계정을 일괄 인증하거나 비밀번호를 변경하지 않습니다.
 - `/auth/login`은 기본 5회 비밀번호 실패 시 15분간 잠급니다. 미인증 이메일·인증 서버 장애·메일/요청 제한은 비밀번호 실패에 포함하지 않습니다. Supabase 공개 Auth API의 Rate Limits·CAPTCHA도 별도로 설정합니다.
 
 `LOGIN_FORWARD_CLIENT_IP=true`를 사용할 때는 아래 설정을 모두 완료합니다.

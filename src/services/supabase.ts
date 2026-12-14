@@ -11,7 +11,12 @@ function createSupabaseClient() {
   if (!supabaseUrl || !supabaseAnonKey) {
     throw new Error('Supabase 환경변수 VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY가 필요합니다.');
   }
-  return createClient(supabaseUrl, supabaseAnonKey, { auth: { detectSessionInUrl: typeof window === 'undefined' || !/^\/integrations\/(google-calendar|google-drive|notion)\/callback$/.test(window.location.pathname) } });
+  // PKCE 복구 세션은 서명된 AMR에 recovery 인증 방법을 보존한다.
+  // 복구 메일은 요청한 브라우저에서 열어야 저장된 verifier로 코드를 교환할 수 있다.
+  return createClient(supabaseUrl, supabaseAnonKey, { auth: {
+    flowType: 'pkce',
+    detectSessionInUrl: typeof window === 'undefined' || !/^\/integrations\/(google-calendar|google-drive|notion)\/callback$/.test(window.location.pathname),
+  } });
 }
 
 // 호출부가 기대하는 클라이언트 타입은 createClient(url, key) "호출 결과"에서 그대로 끌어온다.

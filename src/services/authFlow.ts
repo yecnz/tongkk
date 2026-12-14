@@ -20,8 +20,16 @@ export function authErrorMessage(error: unknown, fallback = '인증 요청에 �
   const messages: Record<string, string> = {
     otp_expired: '링크가 만료되었거나 이미 사용되었습니다. 새 메일을 요청해 주세요.',
     access_denied: '인증 링크를 확인할 수 없습니다. 새 메일을 요청해 주세요.',
-    email_not_confirmed: '이메일 인증을 완료해 주세요. 인증 메일을 다시 받을 수 있습니다.',
+    email_not_confirmed: '이 계정은 아직 로그인할 수 없어요. 관리자에게 계정 활성화를 요청해 주세요.',
+    email_confirmation_required: '회원가입을 바로 완료할 수 없어요. 관리자에게 문의해 주세요.',
     invalid_credentials: INVALID_LOGIN_CREDENTIALS_MESSAGE,
+    current_password_required: '현재 비밀번호를 입력해 주세요.',
+    current_password_invalid: '현재 비밀번호가 맞지 않아요. 다시 확인해 주세요.',
+    reauthentication_needed: '이메일 인증이 필요해요. 새 비밀번호 재설정 메일을 받아 주세요.',
+    password_recovery_required: '이메일 인증이 필요해요. 비밀번호 재설정 메일의 링크를 열어 주세요.',
+    flow_state_not_found: '메일을 요청한 브라우저에서 링크를 열어 주세요. 열리지 않으면 새 메일을 요청해 주세요.',
+    flow_state_expired: '인증 요청이 만료됐어요. 같은 브라우저에서 새 메일을 요청해 주세요.',
+    bad_code_verifier: '메일을 요청한 브라우저에서 가장 최근 메일의 링크를 열어 주세요.',
     same_password: '기존 비밀번호와 다른 비밀번호를 입력해 주세요.',
     weak_password: '비밀번호가 보안 기준에 맞지 않습니다. 더 길고 다양한 문자를 사용해 주세요.',
     over_email_send_rate_limit: `메일 요청이 너무 많아요. ${retry}`,
@@ -46,6 +54,7 @@ export function authErrorMessage(error: unknown, fallback = '인증 요청에 �
   const message = error && typeof error === 'object' && 'message' in error ? String(error.message) : '';
   if (name === 'AbortError' || name === 'TimeoutError') return '요청 시간이 초과됐어요. 잠시 후 다시 시도해 주세요.';
   if (name === 'AuthSessionMissingError') return messages.session_not_found;
+  if (name === 'AuthPKCEGrantCodeExchangeError') return messages.bad_code_verifier;
   if (name === 'AuthRetryableFetchError' || name === 'TypeError' && /fetch|network|load failed/i.test(message)) {
     return '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.';
   }

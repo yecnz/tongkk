@@ -3,7 +3,7 @@ import { act, createElement as h, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const auth = vi.hoisted(() => ({ initialize: vi.fn(), getSession: vi.fn(), onAuthStateChange: vi.fn(),
+const auth = vi.hoisted(() => ({ initialize: vi.fn(), getSession: vi.fn(), getClaims: vi.fn(), getUser: vi.fn(), onAuthStateChange: vi.fn(),
   setSession: vi.fn(), signUp: vi.fn(), signOut: vi.fn(), updateUser: vi.fn(), resetPasswordForEmail: vi.fn(), resend: vi.fn(), verifyOtp: vi.fn() }));
 vi.mock('./services/supabase', () => ({ supabase: { auth } }));
 vi.mock('./services/courses', () => ({ invalidateCoursesCache: vi.fn() }));
@@ -20,6 +20,11 @@ import LoginModal from './components/LoginModal';
 import AuthCallbackBoundary from './components/AuthCallbackBoundary';
 
 const session = { access_token: 'synthetic', refresh_token: 'synthetic', user: { id: 'user-1', email: 'student@example.test' } };
+function recoveryClaims(method = 'recovery') {
+  const now = Math.floor(Date.now() / 1000);
+  return { sub: session.user.id, role: 'authenticated', session_id: 'recovery-session-1', exp: now + 3600,
+    amr: [{ method, timestamp: now }] };
+}
 let root: Root | null = null;
 let container: HTMLDivElement;
 let currentAuth: ReturnType<typeof useAuth>;
@@ -70,6 +75,9 @@ beforeEach(() => {
   vi.resetAllMocks();
   auth.initialize.mockResolvedValue({ error: null });
   auth.getSession.mockResolvedValue({ data: { session }, error: null });
+  auth.getClaims.mockResolvedValue({ data: { claims: recoveryClaims('password') }, error: null });
+  auth.getUser.mockResolvedValue({ data: { user: session.user }, error: null });
+  auth.signOut.mockResolvedValue({ error: null });
   auth.onAuthStateChange.mockReturnValue({ data: { listener: null, subscription: { unsubscribe: vi.fn() } } });
   auth.updateUser.mockResolvedValue({ error: null });
   auth.setSession.mockResolvedValue({ error: null });
@@ -82,10 +90,13 @@ afterEach(async () => {
 });
 
 describe('password recovery routing and forms', () => {
+  beforeEach(() => {
+    auth.getClaims.mockResolvedValue({ data: { claims: recoveryClaims() }, error: null });
+  });
   it('keeps the password form after reload with a restored session and no URL tokens', async () => {
     await render('/auth/reset-password');
     expect(container.textContent).toContain('새 비밀번호 설정');
-    expect(currentAuth.recoveryMode).toBe(false);
+    expect(currentAuth.recoveryMode).toBe(true);
     await render('/auth/reset-password');
     expect(container.querySelectorAll('input[type=password]')).toHaveLength(2);
   });
@@ -95,6 +106,14 @@ describe('password recovery routing and forms', () => {
     await render('/auth', { keepUrl: true });
     expect(container.textContent).toContain('새 비밀번호 설정');
     expect(container.textContent).not.toContain('대시보드 테스트');
+  });
+  it('recognizes a verified PKCE recovery session without a type parameter', async () => {
+    window.history.replaceState(null, '', '/auth/reset-password?code=private-code');
+    await render('/auth/reset-password', { keepUrl: true });
+    expect(currentAuth.recoveryMode).toBe(true);
+    expect(container.textContent).toContain('새 비밀번호 설정');
+    expect(window.location.search).not.toContain('private-code');
+    expect(auth.getClaims).toHaveBeenCalledWith(session.access_token);
   });
   it('shows expired link guidance even with a previous login and retains it after reload', async () => {
     const path = '/auth/reset-password';
@@ -129,7 +148,7 @@ describe('password recovery routing and forms', () => {
     expect(container.querySelector('[role=alert]')?.textContent).toContain('기존 비밀번호');
     expect(container.textContent).toContain('새 비밀번호 설정');
   });
-  it('submits once and goes to the dashboard only after successful update', async () => {
+  it('submits once, signs out the recovery session and returns to login after success', async () => {
     let finish!: (value: { error: null }) => void;
     auth.updateUser.mockReturnValue(new Promise(resolve => { finish = resolve; }));
     await render('/auth/reset-password');
@@ -138,14 +157,41 @@ describe('password recovery routing and forms', () => {
     expect(auth.updateUser).toHaveBeenCalledTimes(1);
     expect(container.textContent).not.toContain('대시보드 테스트');
     await act(async () => finish({ error: null }));
-    expect(container.textContent).toContain('대시보드 테스트');
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(container.textContent).toContain('로그인이 필요합니다');
+    expect(currentAuth.user).toBeNull();
     expect(currentAuth.recoveryMode).toBe(false);
+    auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+    await render('/auth/reset-password');
+    expect(container.querySelector('input[type=password]')).toBeNull();
   });
   it('exits loading after initialization throws', async () => {
     auth.initialize.mockRejectedValue(new Error('network'));
     await render('/auth');
     expect(currentAuth.loading).toBe(false);
     expect(container.querySelector('[role=alert]')?.textContent).toContain('다시 시도');
+  });
+  it('reports a changed password separately from a failed sign-out and permits only logout retry', async () => {
+    auth.signOut.mockResolvedValueOnce({ error: { code: 'unexpected_failure' } });
+    await render('/auth/reset-password');
+    await input(0, 'new-password'); await input(1, 'new-password'); await submit();
+    expect(auth.updateUser).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('비밀번호를 변경했어요');
+    expect(container.querySelector('input[type=password]')).toBeNull();
+    await expect(currentAuth.updatePassword('another-password')).rejects.toMatchObject({ code: 'password_recovery_required' });
+    await click('로그아웃 후 로그인');
+    expect(container.textContent).toContain('로그인이 필요합니다');
+    expect(currentAuth.user).toBeNull();
+    expect(auth.updateUser).toHaveBeenCalledTimes(1);
+  });
+  it('signs out a previous recovery session when returning from an invalid link to login', async () => {
+    window.history.replaceState(null, '', '/auth/reset-password?auth_error=invalid_link');
+    await render('/auth/reset-password', { keepUrl: true });
+    await click('로그인으로 돌아가기');
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(currentAuth.recoveryMode).toBe(false);
+    expect(currentAuth.user).toBeNull();
+    expect(container.textContent).toContain('로그인이 필요합니다');
   });
 });
 
@@ -244,42 +290,104 @@ describe('login, signup and reset email UI', () => {
     ]);
     expect(auth.signUp).not.toHaveBeenCalled();
   });
-  it('asks for the 6-digit signup code and signs in once it is verified', async () => {
+  it('does not report signup success or request a code when hosted confirmation is still enabled', async () => {
     auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
     auth.signUp.mockResolvedValue({ data: { session: null }, error: null });
-    auth.verifyOtp.mockResolvedValue({ data: { session }, error: null });
     await render('/auth', { modal: true, signup: true });
     await input(0, 'ui-signup@example.test'); await input(1, 'new-password'); await input(2, 'new-password'); await submit();
     expect(closed).not.toHaveBeenCalled();
-    expect(container.textContent).toContain('ui-signup@example.test 으로 인증번호를 보냈어요.');
-    expect(container.querySelector('input[autocomplete="one-time-code"]')?.getAttribute('aria-label')).toBe('인증번호 6자리');
-    expect(container.textContent).toContain('남은 시간');
-    expect(container.querySelector('input[type=password]')).toBeNull();
-    expect(container.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(true);
-    await input(0, '12a3456'); await submit();
-    expect(auth.verifyOtp).toHaveBeenCalledWith({ email: 'ui-signup@example.test', token: '123456', type: 'signup' });
-    expect(closed).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('관리자에게 문의');
+    expect(container.querySelector('input[autocomplete="one-time-code"]')).toBeNull();
+    expect(auth.verifyOtp).not.toHaveBeenCalled();
+    expect(auth.resend).not.toHaveBeenCalled();
   });
   it('closes after immediate signup when confirmation is disabled', async () => {
     auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
     auth.signUp.mockResolvedValue({ data: { session }, error: null });
     await render('/auth', { modal: true, signup: true });
-    await input(0, 'instant@example.test'); await input(1, 'new-password'); await input(2, 'new-password'); await submit();
+    await input(0, 'instant@example.test'); await input(1, 'new-password'); await input(2, 'new-password'); await submit(true);
+    expect(auth.signUp).toHaveBeenCalledExactlyOnceWith({ email: 'instant@example.test', password: 'new-password' });
+    expect(auth.resend).not.toHaveBeenCalled();
+    expect(auth.verifyOtp).not.toHaveBeenCalled();
+    expect(container.querySelector('input[autocomplete="one-time-code"]')).toBeNull();
     expect(closed).toHaveBeenCalledTimes(1);
   });
-  it('offers signup confirmation instead of treating an unconfirmed account as a wrong password', async () => {
+  it('explains a legacy inactive account without reopening email verification', async () => {
     auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ detail: '이메일 인증을 완료해 주세요.', error_code: 'email_not_confirmed' }), { status: 403 })));
     await render('/auth', { modal: true });
     await input(0, 'pending@example.test'); await input(1, 'password'); await submit();
-    expect(container.textContent).toContain('이메일 인증');
-    expect(container.textContent).toContain('pending@example.test 으로 받은 인증번호를 입력해 주세요.');
-    expect(container.textContent).not.toContain('인증번호를 보냈어요.');
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('계정 활성화');
+    expect(container.querySelector('input[autocomplete="one-time-code"]')).toBeNull();
     expect(auth.resend).not.toHaveBeenCalled();
-    expect(container.querySelector('input[type=password]')).toBeNull();
-    await click('인증번호 재전송');
-    expect(auth.resend).toHaveBeenCalledTimes(1);
-    expect(container.textContent).toContain('pending@example.test 으로 인증번호를 보냈어요.');
     expect(closed).not.toHaveBeenCalled();
+  });
+});
+
+describe('email verification required for the password change flow', () => {
+  it('ignores a late recovery verification result after signing out', async () => {
+    let finish!: (value: unknown) => void;
+    auth.getClaims.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    await render('/auth/reset-password');
+    expect(currentAuth.loading).toBe(true);
+    await act(async () => auth.onAuthStateChange.mock.calls[0][0]('SIGNED_OUT', null));
+    await act(async () => finish({ data: { claims: recoveryClaims() }, error: null }));
+    expect(currentAuth.recoveryMode).toBe(false);
+    expect(currentAuth.user).toBeNull();
+    expect(currentAuth.loading).toBe(false);
+    expect(container.querySelector('input[type=password]')).toBeNull();
+  });
+  it.each(['/auth/reset-password', '/auth/reset-password#type=recovery'])('rejects a password login even at %s', async path => {
+    window.history.replaceState(null, '', path);
+    await render('/auth/reset-password', { keepUrl: true });
+    expect(currentAuth.recoveryMode).toBe(false);
+    expect(container.querySelector('input[type=password]')).toBeNull();
+    await expect(currentAuth.updatePassword('new-password')).rejects.toMatchObject({ code: 'password_recovery_required' });
+    expect(auth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it('does not accept a claimed recovery event with a password-login token', async () => {
+    auth.onAuthStateChange.mockImplementation(callback => {
+      callback('PASSWORD_RECOVERY', session);
+      return { data: { subscription: { unsubscribe: vi.fn() } } };
+    });
+    await render('/auth/reset-password');
+    expect(currentAuth.recoveryMode).toBe(false);
+    expect(container.querySelector('input[type=password]')).toBeNull();
+  });
+
+  it('blocks updates when token verification fails', async () => {
+    auth.getClaims.mockResolvedValue({ data: null, error: { code: 'bad_jwt' } });
+    await render('/auth/reset-password');
+    expect(currentAuth.loading).toBe(false);
+    expect(container.querySelector('input[type=password]')).toBeNull();
+    await expect(currentAuth.updatePassword('new-password')).rejects.toMatchObject({ code: 'password_recovery_required' });
+    expect(auth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it('rechecks recovery verification and rejects expiry between opening and submitting', async () => {
+    auth.getClaims.mockResolvedValue({ data: { claims: recoveryClaims() }, error: null });
+    await render('/auth/reset-password');
+    await input(0, 'new-password'); await input(1, 'new-password');
+    auth.getClaims.mockResolvedValue({ data: null, error: { code: 'bad_jwt' } });
+    await submit();
+    expect(auth.updateUser).not.toHaveBeenCalled();
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('이메일 인증');
+  });
+
+  it('rejects a revoked recovery session before updating the password', async () => {
+    auth.getClaims.mockResolvedValue({ data: { claims: recoveryClaims() }, error: null });
+    await render('/auth/reset-password');
+    auth.getUser.mockResolvedValue({ data: { user: null }, error: { code: 'session_not_found' } });
+    await expect(currentAuth.updatePassword('new-password')).rejects.toMatchObject({ code: 'session_not_found' });
+    expect(auth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it('rejects switching to a different recovery session before submission', async () => {
+    auth.getClaims.mockResolvedValue({ data: { claims: recoveryClaims() }, error: null });
+    await render('/auth/reset-password');
+    auth.getClaims.mockResolvedValue({ data: { claims: { ...recoveryClaims(), session_id: 'another-session' } }, error: null });
+    await expect(currentAuth.updatePassword('new-password')).rejects.toMatchObject({ code: 'password_recovery_required' });
+    expect(auth.updateUser).not.toHaveBeenCalled();
   });
 });

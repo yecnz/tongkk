@@ -13,10 +13,10 @@ export default function Auth() {
   const { user, loading, recoveryMode, authCallbackError, updatePassword, endRecovery } = useAuth();
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  // 경로가 상태를 보존한다. SDK가 URL 토큰을 지운 후 새로고침해도 폼이 유지된다.
+  // 경로는 화면만 선택한다. 실제 변경에는 검증된 복구 세션이 필요하다.
   const recoveryScreen = recoveryMode || pathname === RESET_PASSWORD_PATH;
   const expiredLink = new URLSearchParams(window.location.search).get('auth_error') === 'invalid_link'
-    || (recoveryScreen && !loading && !user && !authCallbackError);
+    || (recoveryScreen && !loading && (!user || !recoveryMode) && !authCallbackError);
   const linkError = expiredLink ? '이 링크는 만료되었거나 더 이상 사용할 수 없어요.' : authCallbackError;
   const { showToast } = useToast();
   const [showLoginModal, setShowLoginModal] = useState(false);
@@ -27,6 +27,7 @@ export default function Auth() {
   const [recoveryAttempted, setRecoveryAttempted] = useState(false);
   const [recoveryError, setRecoveryError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [passwordChanged, setPasswordChanged] = useState(false);
   const pending = useRef(false);
   const id = useId();
   const passwordValid = newPassword.length >= 8;
@@ -36,17 +37,21 @@ export default function Auth() {
 
   const handleRecoverySubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (pending.current || loading || !user || linkError) return;
+    if (pending.current || loading || !user || !recoveryMode || linkError) return;
     setRecoveryAttempted(true);
     setRecoveryError("");
     if (!passwordValid || !passwordsMatch) return;
     pending.current = true;
     setSubmitting(true);
     try {
-      await updatePassword(newPassword);
-      showToast("비밀번호를 변경했어요. 새 비밀번호로 로그인되었습니다.", "success");
-      endRecovery(); // recovery 종료 → 아래 리다이렉트 가드가 대시보드로 이동시킨다.
-      navigate('/', { replace: true });
+      const result = await updatePassword(newPassword);
+      if (!result.signedOut) {
+        setPasswordChanged(true);
+        setNewPassword(''); setConfirmPassword('');
+        return;
+      }
+      showToast("비밀번호를 변경했어요. 새 비밀번호로 다시 로그인해 주세요.", "success");
+      navigate('/auth', { replace: true });
     } catch (err) {
       setRecoveryError(authErrorMessage(err, '비밀번호를 변경하지 못했어요. 잠시 후 다시 시도해 주세요.'));
     } finally {
@@ -70,6 +75,20 @@ export default function Auth() {
     setShowLoginModal(true);
   };
 
+  const returnToLogin = async () => {
+    if (pending.current) return;
+    pending.current = true; setSubmitting(true); setRecoveryError('');
+    try {
+      await endRecovery();
+      setPasswordChanged(false);
+      navigate('/auth', { replace: true });
+    } catch {
+      setRecoveryError('로그아웃을 완료하지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      pending.current = false; setSubmitting(false);
+    }
+  };
+
   return (
     <div style={{
       minHeight: "100vh",
@@ -89,15 +108,22 @@ export default function Auth() {
         <div style={{ marginBottom: 32 }}>
           <BrandLogo large />
         </div>
-        {showRecoveryCard ? linkError ? (
+        {passwordChanged ? (
+          <section className="auth-dialog auth-recovery auth-recovery-card" aria-labelledby={`${id}-title`}>
+            <h1 id={`${id}-title`}>비밀번호를 변경했어요</h1>
+            <p className="auth-recovery-description">로그아웃을 완료하지 못했어요. 로그아웃한 뒤 새 비밀번호로 로그인해 주세요.</p>
+            {recoveryError && <p className="auth-form-error" role="alert">{recoveryError}</p>}
+            <button type="button" className="auth-dialog-submit" disabled={submitting} onClick={returnToLogin}>로그아웃 후 로그인</button>
+          </section>
+        ) : showRecoveryCard ? linkError ? (
           <section className="auth-dialog auth-recovery auth-recovery-card" aria-labelledby={`${id}-title`}>
             <header>
               <h1 id={`${id}-title`}>재설정 링크를 확인해 주세요</h1>
               <p className="auth-recovery-description auth-form-error" role="alert">{linkError}</p>
+              {recoveryError && <p className="auth-form-error" role="alert">{recoveryError}</p>}
             </header>
             <button type="button" className="auth-dialog-submit" onClick={requestReset}>재설정 메일 다시 받기</button>
-            <button type="button" className="auth-recovery-link"
-              onClick={() => { endRecovery(); navigate('/auth', { replace: true }); }}>
+            <button type="button" className="auth-recovery-link" disabled={submitting} onClick={returnToLogin}>
               로그인으로 돌아가기
             </button>
           </section>
@@ -105,7 +131,7 @@ export default function Auth() {
           <form className="auth-dialog auth-recovery auth-recovery-card" onSubmit={handleRecoverySubmit} noValidate>
             <header>
               <h1>새 비밀번호 설정</h1>
-              <p className="auth-recovery-description">새로 사용할 비밀번호를 입력해 주세요.</p>
+              <p className="auth-recovery-description">이메일 인증을 확인했어요. 새로 사용할 비밀번호를 입력해 주세요.</p>
             </header>
             <div className="auth-credential-fields">
               <div>
