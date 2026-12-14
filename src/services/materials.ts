@@ -144,6 +144,7 @@ export const uploadCourseMaterialFile = async (
   course: string,
   material: CourseMaterial,
   file: File,
+  expectedUserId?: string,
 ): Promise<CourseMaterial> => {
   // 한도 초과 파일은 네트워크 업로드를 시도하지 않고 즉시 막는다(원본 저장만 생략 — 텍스트는 호출부에서 별도 저장됨).
   if (file.size > MAX_ORIGINAL_FILE_BYTES) {
@@ -151,10 +152,11 @@ export const uploadCourseMaterialFile = async (
   }
   const contentType = getMaterialMimeType(file.name);
   if (!contentType) throw new Error('지원하지 않는 파일 형식입니다.');
+  const user = await requireSupabaseUser();
+  if (expectedUserId && user.id !== expectedUserId) throw new Error('로그인 계정이 변경되었습니다.');
   const courseId = (await findCourseRecord(course))?.id;
   if (!courseId) throw new Error('과목을 찾을 수 없습니다.');
-
-  const user = await requireSupabaseUser();
+  if ((await requireSupabaseUser()).id !== user.id) throw new Error('로그인 계정이 변경되었습니다.');
   const materialPath = sanitizeStorageSegment(material.id, 'material');
   const fileName = sanitizeStorageSegment(file.name, 'file');
   const filePath = `${user.id}/${courseId}/${materialPath}/${fileName}`;
@@ -167,6 +169,7 @@ export const uploadCourseMaterialFile = async (
     });
 
   if (error) throw new Error(formatSupabaseError(error));
+  if ((await requireSupabaseUser()).id !== user.id) throw new Error('로그인 계정이 변경되었습니다.');
   // 같은 경로에 새 파일이 올라왔으니(upsert) 이전 서명 URL 캐시와 받아둔 원본 파일 캐시를 모두 버린다.
   invalidateSignedUrlCache(filePath);
   await evictMaterialFile(filePath);
@@ -342,3 +345,26 @@ export const syncCourseMaterials = async (course: string, materials: CourseMater
 };
 
 export const saveCourseMaterials = syncCourseMaterials;
+
+// 긴 변환 작업이 끝난 뒤에는 업로드한 행만 추가/갱신한다. 작업 시작 당시 목록과 diff해
+// 다른 탭에서 추가한 자료를 삭제하지 않으며, 행의 소유자를 요청 시작 계정으로 고정한다.
+export const appendCourseMaterials = async (course: string, materials: CourseMaterial[], expectedUserId: string): Promise<CourseMaterial[]> => {
+  const assertOwner = async () => {
+    if ((await requireSupabaseUser()).id !== expectedUserId) throw new Error('로그인 계정이 변경되었습니다.');
+  };
+  await assertOwner();
+  const courseId = (await findCourseRecord(course))?.id;
+  if (!courseId) throw new Error('과목을 찾을 수 없습니다.');
+  await assertOwner();
+  if (materials.length) {
+    const { error } = await supabase.from('materials').upsert(materials.map(material => ({
+      ...toServerMaterial(courseId, material), user_id: expectedUserId,
+    })), { onConflict: 'course_id,id' });
+    if (error) throw new Error(formatSupabaseError(error));
+  }
+  await assertOwner();
+  invalidateMaterialsCache(course);
+  const updated = await loadCourseMaterialsFromServer(course, { includeMarkdown: true });
+  await assertOwner();
+  return updated;
+};

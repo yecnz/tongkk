@@ -1,7 +1,7 @@
 import QuizText from "./quiz/QuizText";
 import { SourceCitationContext } from '../features/sources/citationContext';
 import BrandLogo from "../components/BrandLogo";
-import { useCallback, useState, useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useState, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Navigate, useNavigate, useLocation } from "react-router-dom";
 import { PINK, CYAN, CARD_BACKGROUND, PAGE_BACKGROUND, BORDER_COLOR, MUTED_SURFACE, pageRoutes, SidebarIcon, Sidebar, Card, type PageRouteLabel, useSidebarOpen } from "../common";
 import { useTutorial } from "../TutorialContext";
@@ -20,7 +20,9 @@ import {
 } from "../services/gpt";
 import { saveWrongAnswerAnalysisToServer } from "../services/wrongAnswerAnalyses";
 import { useAuth } from "../AuthContext";
-import { extractMarkdownFromPDF } from "../services/pdfToMarkdown";
+import { convertDocument, type ConversionResult, type ConversionSnapshot } from "../services/pdfToMarkdown";
+import ConversionStatus from "../components/ConversionStatus";
+import { useUploadScope, UploadScopeChangedError, type UploadOperation } from "../components/useUploadScope";
 import { getPdfPageCount } from "../services/pdfPageCount";
 import { loadSummariesFromServer, type SavedSummary } from "../services/summaries";
 import { loadQuizSetsFromServer, saveQuizSetToServer, type SavedQuizSet } from "../services/quizSets";
@@ -36,8 +38,8 @@ import { saveResumePoint } from "../services/dashboardState";
 import { readPrivateSessionDraft, writePrivateSessionDraft } from "../services/privateSession";
 import {
   getFileMaterialId,
+  appendCourseMaterials,
   loadCourseMaterialsFromServer,
-  saveCourseMaterials,
   uploadCourseMaterialFile,
   type CourseMaterial,
 } from "../services/materials";
@@ -122,11 +124,7 @@ const getDocumentMaterialType = (file: File): CourseMaterial["type"] => {
   return "file";
 };
 
-// txt/md는 파일 내용이 곧 본문이므로 서버 변환 없이 그대로 읽는다.
-const isPlainTextFile = (name: string) => ["txt", "md"].includes((name.split(".").pop() || "").toLowerCase());
-
-const extractMarkdownFromMaterialFile = (file: File) =>
-  isPlainTextFile(file.name) ? file.text() : extractMarkdownFromPDF(file);
+type QuizConversionStatus = { file: File; progress?: ConversionSnapshot; partial?: ConversionResult; result?: ConversionResult; error?: string };
 
 const formatFileNames = (files: Pick<File, "name">[]) =>
   files.length <= 2 ? files.map(file => file.name).join(", ") : `${files[0].name} 외 ${files.length - 1}개`;
@@ -278,6 +276,14 @@ export default function Quiz() {
   const [uploadedFileName, setUploadedFileName] = useState("");
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractError, setExtractError] = useState("");
+  const [conversionStatuses, setConversionStatuses] = useState<QuizConversionStatus[]>([]);
+  const beginUpload = useUploadScope(user?.id, selectedCourse);
+  useLayoutEffect(() => {
+    setConversionStatuses([]);
+    setUploadedFileName("");
+    setIsExtracting(false);
+    setExtractError("");
+  }, [user?.id, selectedCourse]);
   const [materialNotice, setMaterialNotice] = useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -608,7 +614,11 @@ export default function Quiz() {
     });
   };
 
-  const handleFiles = async (fileList: FileList | File[] | null) => {
+  const updateConversionStatus = (entry: QuizConversionStatus) => setConversionStatuses(previous => [
+    ...previous.filter(item => getFileMaterialId(item.file) !== getFileMaterialId(entry.file)), entry,
+  ]);
+
+  const processFiles = async (fileList: FileList | File[] | null, operation: UploadOperation, retry = false) => {
     if (!fileList || isExtracting) return;
     if (!selectedCourse) return;
 
@@ -655,15 +665,20 @@ export default function Quiz() {
         );
         if (index < 0 || nextMaterials[index].filePath) continue;
         try {
-          nextMaterials[index] = await uploadCourseMaterialFile(selectedCourse, nextMaterials[index], file);
+          await operation.assertCurrent();
+          nextMaterials[index] = await uploadCourseMaterialFile(selectedCourse, nextMaterials[index], file, operation.ownerId);
+          await operation.assertCurrent();
           didAttachFile = true;
         } catch (err) {
+          if (!operation.isCurrent() || err instanceof UploadScopeChangedError) throw err;
           setExtractError(err instanceof Error ? `원본 파일 저장 실패: ${err.message}` : "원본 파일 저장 실패");
         }
       }
       if (didAttachFile) {
-        await saveCourseMaterials(selectedCourse, nextMaterials);
-        setMaterials(nextMaterials);
+        await operation.assertCurrent();
+        const updated = await appendCourseMaterials(selectedCourse, nextMaterials.filter(material => duplicateFiles.some(file => getFileMaterialId(file) === material.id || file.name.trim().toLowerCase() === material.name.trim().toLowerCase())), operation.ownerId);
+        await operation.assertCurrent();
+        setMaterials(updated);
       }
       setUploadedFileName("");
       return;
@@ -677,11 +692,18 @@ export default function Quiz() {
 
     try {
       for (const file of newFiles) {
+        if (!operation.isCurrent()) return;
         try {
-          const [markdown, pageCount] = await Promise.all([
-            extractMarkdownFromMaterialFile(file),
+          updateConversionStatus({ file });
+          const [result, pageCount] = await Promise.all([
+            convertDocument(file, { retry, onProgress: progress => { if (operation.isCurrent()) updateConversionStatus({ file, progress }); } }),
             getDocumentMaterialType(file) === "pdf" ? getPdfPageCount(file) : Promise.resolve(null),
           ]);
+          await operation.assertCurrent();
+          if (result.analysis && !result.analysis.complete) {
+            updateConversionStatus({ file, partial: result });
+            continue;
+          }
           const baseMaterial: CourseMaterial = {
             id: getFileMaterialId(file),
             name: file.name,
@@ -689,22 +711,30 @@ export default function Quiz() {
             type: getDocumentMaterialType(file),
             pages: pageCount,
             slides: null,
-            markdown,
+            markdown: result.markdown,
             updatedAt: Date.now(),
           };
           try {
-            uploadedMaterials.push(await uploadCourseMaterialFile(selectedCourse, baseMaterial, file));
-          } catch {
+            await operation.assertCurrent();
+            uploadedMaterials.push(await uploadCourseMaterialFile(selectedCourse, baseMaterial, file, operation.ownerId));
+            await operation.assertCurrent();
+          } catch (err) {
+            if (!operation.isCurrent() || err instanceof UploadScopeChangedError) throw err;
             uploadedMaterials.push(baseMaterial);
           }
-        } catch {
+          if (result.analysis && (result.analysis.warnings.length || result.analysis.uncertain_pages?.length)) updateConversionStatus({ file, result });
+          else setConversionStatuses(previous => previous.filter(item => getFileMaterialId(item.file) !== getFileMaterialId(file)));
+        } catch (err) {
+          if (!operation.isCurrent() || err instanceof UploadScopeChangedError) throw err;
           failedNames.push(file.name);
+          updateConversionStatus({ file, error: err instanceof Error ? err.message : "파일 분석에 실패했어요." });
         }
       }
 
       if (uploadedMaterials.length > 0) {
-        const nextMaterials = [...materials, ...uploadedMaterials];
-        await saveCourseMaterials(selectedCourse, nextMaterials);
+        await operation.assertCurrent();
+        const nextMaterials = await appendCourseMaterials(selectedCourse, uploadedMaterials, operation.ownerId);
+        await operation.assertCurrent();
         setMaterials(nextMaterials);
         setSelectedMaterialIds(prev => Array.from(new Set([...prev, ...uploadedMaterials.map(material => material.id)])));
         setMaterialSources(prev => ({
@@ -715,9 +745,23 @@ export default function Quiz() {
       if (failedNames.length > 0) {
         setExtractError(`${failedNames.join(", ")} 변환 실패`);
       }
+      setUploadedFileName(formatFileNames(uploadedMaterials));
     } finally {
-      setIsExtracting(false);
+      if (operation.isCurrent()) setIsExtracting(false);
     }
+  };
+
+  const handleFiles = async (fileList: FileList | File[] | null, retry = false) => {
+    const operation = beginUpload();
+    if (!operation) return;
+    try { await processFiles(fileList, operation, retry); }
+    catch (err) {
+      if (!operation.isCurrent()) return;
+      const message = err instanceof Error ? err.message : "자료를 저장하지 못했어요. 다시 시도해 주세요.";
+      setExtractError(message);
+      for (const file of Array.from(fileList || [])) updateConversionStatus({ file, error: message });
+    }
+    finally { operation.finish(); if (operation.isCurrent()) setIsExtracting(false); }
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -1367,7 +1411,7 @@ export default function Quiz() {
               </div>
             )}
             {!isExtracting && uploadedFileName && !extractError && (
-              <span style={{ fontSize: 13, color: "var(--color-success)" }}>{uploadedFileName} 분석 완료 — 퀴즈에 반영됩니다</span>
+              <span style={{ fontSize: 13, color: "var(--color-success)" }}>{uploadedFileName} 자료를 저장했습니다 — 퀴즈에 반영됩니다</span>
             )}
             {!isExtracting && materialNotice && (
               <span style={{ display: "block", marginTop: 8, fontSize: 13, color: CYAN }}>{materialNotice}</span>
@@ -1375,6 +1419,10 @@ export default function Quiz() {
             {!isExtracting && extractError && (
               <span style={{ fontSize: 13, color: "var(--color-danger)" }}>분석 실패: {extractError}</span>
             )}
+            {conversionStatuses.map(entry => <div key={getFileMaterialId(entry.file)} style={{ marginTop: 10, padding: 12, border: '1px solid var(--color-border-soft)', borderRadius: 10 }}>
+              <ConversionStatus fileName={entry.file.name} progress={entry.progress} partial={entry.partial} result={entry.result} error={entry.error}
+                busy={isExtracting} onRetry={() => void handleFiles([entry.file], true)} />
+            </div>)}
           </Card>
 
           {/* 퀴즈 설정 */}

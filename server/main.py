@@ -41,6 +41,10 @@ from config import (
     PDF_VISUAL_RENDER_DPI,
     PDF_VISUAL_TEXT_PAGE_CHARS,
     PPTX_IMAGE_EXTENSIONS,
+    VISUAL_BASE_DPI,
+    VISUAL_DETAIL_DPI,
+    VISUAL_VERIFY_DPI,
+    VISUAL_ANALYSIS_MAX_OUTPUT_TOKENS,
     SUMMARY_MAX_TOKENS,
     MAX_MARKDOWN_CHARS,
     MAX_CHAT_CONTENT_CHARS,
@@ -122,6 +126,7 @@ app.add_middleware(
     path_limits={
         "/auth/login": 16 * 1024,
         "/convert": _document_request_limit,
+        "/convert/jobs": _document_request_limit,
         "/preview/pdf": _document_request_limit,
         "/vision/ocr": 11 * 1024 * 1024,
     },
@@ -1111,6 +1116,125 @@ def _analyze_uploaded_image(path: str) -> str:
     png_bytes = _image_to_png_bytes(path)
     item = {"label": "업로드 이미지", "data_url": _image_data_url(png_bytes, "image/png")}
     return _run_visual_llm([item])
+
+
+def _document_analysis_settings() -> dict:
+    return {
+        "base_dpi": VISUAL_BASE_DPI,
+        "detail_dpi": VISUAL_DETAIL_DPI,
+        "verify_dpi": VISUAL_VERIFY_DPI,
+        "batch_size": min(4, VISUAL_ANALYSIS_BATCH_SIZE),
+        "context_chars": VISUAL_CONTEXT_MAX_CHARS,
+        "max_image_pixels": MAX_IMAGE_PIXELS,
+        "model": VISUAL_ANALYSIS_OPENAI_MODEL if VISUAL_ANALYSIS_MODEL == "GPT" else VISUAL_ANALYSIS_GEMINI_MODEL,
+        "provider": VISUAL_ANALYSIS_MODEL,
+        "max_output_tokens": VISUAL_ANALYSIS_MAX_OUTPUT_TOKENS,
+        "request_timeout": 120,
+    }
+
+
+def _document_analysis_fingerprint() -> str:
+    from visual_analysis import pipeline_fingerprint
+    # 모드와 본문 추출 버전도 전체 결과/작업 식별자에 반영한다.
+    return pipeline_fingerprint(_document_analysis_settings(), f"document-jobs-v1|{VISUAL_ANALYSIS_MODE}")
+
+
+def _build_document_visual_llm():
+    if not _visual_llm_ready():
+        raise HTTPException(503, "이미지 분석 모델 설정을 확인해 주세요. 분석 결과를 저장하지 않았습니다.")
+    settings = _document_analysis_settings()
+    return build_llm(
+        "GPT" if VISUAL_ANALYSIS_MODEL == "GPT" else "Gemini",
+        model_name=settings["model"], max_tokens=VISUAL_ANALYSIS_MAX_OUTPUT_TOKENS,
+    )
+
+
+def _document_upload_limit(suffix: str) -> int:
+    if suffix not in SUPPORTED_CONVERT_EXTENSIONS:
+        raise HTTPException(400, "PDF, PPT/PPTX, DOCX, 이미지 파일만 지원합니다.")
+    return MAX_OCR_IMAGE_BYTES if suffix in SUPPORTED_IMAGE_EXTENSIONS else MAX_DOCUMENT_BYTES
+
+
+async def _process_document_job(path: str, suffix: str, progress) -> dict:
+    """긴 작업은 HTTP 연결과 분리하고, 페이지별 재시도는 분석 엔진의 캐시를 쓴다."""
+    from visual_analysis import analyze_document
+
+    if VISUAL_ANALYSIS_MODE in {"off", "never", "false", "0"}:
+        raise HTTPException(503, "전체 페이지 분석이 비활성화되어 있습니다. 서버 설정을 확인해 주세요.")
+    if not _visual_llm_ready():
+        raise HTTPException(503, "이미지 분석 모델 설정을 확인해 주세요.")
+
+    fingerprint = _document_analysis_fingerprint()
+
+    def read_complete_result():
+        digest = hashlib.sha256()
+        with open(path, "rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+        key = f"document-result|{digest.hexdigest()}|{suffix}|{fingerprint}"
+        cached = convert_cache.get_visual_section(key)
+        if cached:
+            try:
+                result = json.loads(cached)
+                analysis = result.get("analysis", {})
+                if analysis.get("complete") is True and isinstance(result.get("markdown"), str):
+                    return key, result
+            except (ValueError, TypeError, AttributeError):
+                pass
+        return key, None
+
+    full_key, cached = await run_in_threadpool(read_complete_result)
+    if cached is not None:
+        analysis = cached["analysis"]
+        progress({"stage": "complete", "completed": analysis.get("completed_pages", 0),
+                  "total": analysis.get("total_pages", 0), "detail": analysis.get("detail_pages", 0),
+                  "verified": analysis.get("verified_pages", 0)})
+        cache_hit("document-analysis", suffix)
+        return cached
+
+    def analyze():
+        progress({"stage": "preparing", "completed": 0, "total": 0, "detail": 0, "verified": 0})
+        # 원문 텍스트는 보존한다. 자동 추출 표나 OCR은 원본 이미지와 대조할 보조 자료다.
+        base_markdown = ""
+        text_warning = None
+        try:
+            if suffix == ".pdf":
+                base_markdown = _extract_pdf_markdown_with_page_markers(path)
+            elif suffix not in SUPPORTED_IMAGE_EXTENSIONS:
+                base_markdown = (md_converter.convert(path).text_content or "").strip()
+        except Exception:
+            logger.warning("문서 본문 추출 실패 — 전체 페이지 시각 분석으로 계속 진행")
+            text_warning = "일부 원문 텍스트를 자동 추출하지 못해 페이지 이미지의 해석을 사용합니다."
+
+        result = analyze_document(
+            path, suffix, llm_factory=_build_document_visual_llm,
+            office_to_pdf=_convert_presentation_to_pdf, progress=progress,
+            settings=_document_analysis_settings(), fingerprint=fingerprint,
+        )
+        if text_warning:
+            result["analysis"].setdefault("warnings", []).append(text_warning)
+        visual_markdown = result.get("markdown", "").strip()
+        visual_section = f"{_VISUAL_SECTION_HEADING}\n\n{visual_markdown}" if visual_markdown else ""
+        result["markdown"] = "\n\n---\n\n".join(part for part in [base_markdown, visual_section] if part)
+        if result["analysis"].get("complete") is True:
+            convert_cache.set_visual_section(full_key, json.dumps(result, ensure_ascii=False))
+        return result
+
+    async def work():
+        return await run_in_threadpool(analyze)
+
+    return await run_conversion("document-analysis", suffix, work)
+
+
+from document_jobs import create_document_jobs_router
+
+app.include_router(create_document_jobs_router(
+    require_api_user,
+    _process_document_job,
+    validate_callback=_validate_upload_content,
+    read_limit=_document_upload_limit,
+    config_fingerprint=_document_analysis_fingerprint,
+))
 
 
 @app.post("/convert")

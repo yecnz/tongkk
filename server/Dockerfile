@@ -2,7 +2,8 @@ FROM python:3.12-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     AI_USAGE_DB=/data/ai_usage.sqlite3 \
     LOGIN_ATTEMPTS_DB_PATH=/data/login_attempts.sqlite3 \
-    CONVERT_CACHE_PATH=/data/convert_cache.sqlite3
+    CONVERT_CACHE_PATH=/data/convert_cache.sqlite3 \
+    DOCUMENT_JOBS_DIR=/data/conversion_jobs
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libreoffice-writer libreoffice-impress tesseract-ocr tesseract-ocr-eng tesseract-ocr-kor \
     ffmpeg fonts-noto-cjk libgl1 libglib2.0-0 \

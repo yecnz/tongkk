@@ -70,6 +70,13 @@ PDF_VISUAL_RENDER_DPI = _env_int("PDF_VISUAL_RENDER_DPI", 90)
 PDF_VISUAL_TEXT_PAGE_CHARS = _env_int("PDF_VISUAL_TEXT_PAGE_CHARS", 180)
 PPTX_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 
+# 전체 페이지 분석 작업은 기존 /convert의 40개 표본 제한을 사용하지 않는다.
+# PDF/슬라이드는 원본에서 렌더링하고, 단독 이미지는 원본 해상도를 유지한다.
+VISUAL_BASE_DPI = max(72, min(600, _env_int("VISUAL_BASE_DPI", 160)))
+VISUAL_DETAIL_DPI = max(VISUAL_BASE_DPI, min(600, _env_int("VISUAL_DETAIL_DPI", 280)))
+VISUAL_VERIFY_DPI = max(VISUAL_DETAIL_DPI, min(600, _env_int("VISUAL_VERIFY_DPI", 300)))
+VISUAL_ANALYSIS_MAX_OUTPUT_TOKENS = max(1024, _env_int("VISUAL_ANALYSIS_MAX_OUTPUT_TOKENS", 8192))
+
 # 요약 출력 토큰 한도. 기본 8192로는 긴 강의자료(예: 100p+) 요약이 중간에 잘리므로 넉넉히 둔다.
 # gpt-5.4-mini 출력 하드 상한은 128000이라 32768은 안전한 헤드룸(약 300p+ 커버).
 SUMMARY_MAX_TOKENS = _env_int("SUMMARY_MAX_TOKENS", 32768)
