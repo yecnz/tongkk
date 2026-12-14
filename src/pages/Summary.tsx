@@ -1,3 +1,4 @@
+import { selectSavedSummary } from '../services/summarySelection';
 import { SourceCitationContext } from "../features/sources/citationContext";
 import BrandLogo from "../components/BrandLogo";
 import { PreparationOptions } from "../features/preparation/PreparationPanel";
@@ -117,8 +118,6 @@ const upsertUploadStatus = (statuses: UploadFileStatus[], nextStatus: UploadFile
   return statuses.map(status => status.id === nextStatus.id ? { ...status, ...nextStatus } : status);
 };
 
-const sameMaterialIds = (a: string[] = [], b: string[] = []) =>
-  a.length === b.length && [...a].sort().every((id, index) => id === [...b].sort()[index]);
 
 const isInitialRouteEntry = (locationKey: string) => locationKey === "default";
 
@@ -518,17 +517,7 @@ export default function Summary() {
         const pendingSummary = pendingSummaryRef.current;
         if (pendingSummary) {
           pendingSummaryRef.current = null;
-          const matchingSummaries = nextSummaries
-            .filter(item =>
-              (pendingSummary.id && item.id === pendingSummary.id) ||
-              (
-                pendingSummary.template
-                  ? item.template === pendingSummary.template && sameMaterialIds(item.materialIds, pendingSummary.materialIds)
-                  : sameMaterialIds(item.materialIds, pendingSummary.materialIds)
-              )
-            )
-            .sort((a, b) => b.createdAt - a.createdAt);
-          const summary = matchingSummaries[0] || (
+          const summary = selectSavedSummary(nextSummaries, pendingSummary) || (
             pendingSummary.template && pendingSummary.content
               ? {
                   id: pendingSummary.id,
