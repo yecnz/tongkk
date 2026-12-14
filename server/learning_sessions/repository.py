@@ -94,3 +94,10 @@ class Repository:
 
     async def history(self, user, limit):
         return await self._rpc("learning_session_history", {"p_user": user, "p_limit": limit})
+
+    async def history_page(self, user, limit, before_at=None, before_id=None):
+        return await self._rpc("learning_session_history_page", {
+            "p_user": user, "p_limit": limit,
+            "p_before_at": before_at.isoformat() if before_at else None,
+            "p_before_id": str(before_id) if before_id else None,
+        })

@@ -1,6 +1,8 @@
 from uuid import UUID
+from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Response
+from pydantic import BaseModel
 
 from auth import require_api_user
 from .errors import fail
@@ -52,9 +54,26 @@ async def create(request: CreateSession, tasks: BackgroundTasks, response: Respo
     return finish(bundle, operation, auth[0], tasks, response, service)
 
 
-@router.get('/history', response_model=SessionList)
-async def history_list(limit: int = Query(default=30, ge=1, le=30), auth=Depends(session_user), service=Depends(get_service)):
-    return {'sessions': await service.repo.history(auth[0], limit)}
+class HistoryCursor(BaseModel):
+    updated_at: datetime
+    id: UUID
+
+
+class HistoryPage(SessionList):
+    next_cursor: HistoryCursor | None = None
+
+
+@router.get('/history', response_model=HistoryPage)
+async def history_list(limit: int = Query(default=30, ge=1, le=30),
+                       before_updated_at: datetime | None = None, before_id: UUID | None = None,
+                       auth=Depends(session_user), service=Depends(get_service)):
+    if (before_updated_at is None) != (before_id is None) or (before_updated_at and before_updated_at.tzinfo is None):
+        fail('INVALID_CURSOR', '이전 기록의 위치를 다시 확인해 주세요.', 422)
+    rows = await service.repo.history_page(auth[0], limit, before_updated_at, before_id)
+    sessions = rows[:limit]
+    last = sessions[-1] if sessions else None
+    return {'sessions': sessions, 'next_cursor':
+            {'updated_at': last['updated_at'], 'id': last['id']} if last and len(rows) > limit else None}
 
 
 @router.get('/{session_id}/history', response_model=SessionHistory)
