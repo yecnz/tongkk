@@ -22,6 +22,7 @@ const savedPath = { id: 'path-id', title: '시험 준비', course_id: 'course-id
   session_id: null, session_status: null, completed: false,
 }] };
 beforeEach(() => {
+  localStorage.clear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.clearAllMocks();
   mocks.list.mockResolvedValue({ paths: [] });
@@ -73,7 +74,7 @@ it('requires saving inclusion changes and prevents excluding every chapter', asy
   await render('/study-paths?path=path-id');
   await act(async () => (container.querySelector('input[type=checkbox]') as HTMLInputElement).click());
   expect(button('변경 저장').disabled).toBe(true);
-  expect(container.textContent).toContain('저장하지 않은 변경');
+  expect(container.textContent).toContain('편집 초안은 이 브라우저에 보관');
   await act(async () => button('편집 되돌리기').click());
   expect((container.querySelector('input[type=checkbox]') as HTMLInputElement).checked).toBe(true);
   expect(button('학습 시작').disabled).toBe(false);

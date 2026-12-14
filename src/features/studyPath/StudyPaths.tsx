@@ -10,14 +10,34 @@ import { createStudyPath, listStudyPaths, moveChapter, pathProgress, readStudyPa
 import LearningLayout from '../learningSession/LearningLayout';
 import LearningLink from '../learningSession/LearningLink';
 import { useLearningNavigation } from '../learningSession/navigation';
+import { useLearningDraft, useLearningDraftGuard } from '../learningSession/useLearningDraft';
 import '../../styles/learning-workflow.css';
 import './StudyPaths.css';
 
 const message = (error: unknown) => error instanceof Error ? error.message : '처리하지 못했어요. 다시 시도해주세요.';
+type PathDraft = { baseRevision: number; title: string; chapters: { id: string; title: string; included: boolean }[] };
+function isPathDraft(value: unknown): value is PathDraft {
+  const draft = value as PathDraft | null;
+  return !!draft && Number.isInteger(draft.baseRevision) && typeof draft.title === 'string' && draft.title.length <= 100
+    && Array.isArray(draft.chapters) && draft.chapters.length <= 100 && draft.chapters.every(chapter => typeof chapter.id === 'string'
+      && typeof chapter.title === 'string' && chapter.title.length <= 100 && typeof chapter.included === 'boolean');
+}
+function applyDraft(path: StudyPath, draft: PathDraft): StudyPath {
+  const known = new Map(path.chapters.map(chapter => [chapter.id, chapter]));
+  const chapters = draft.chapters.flatMap(edit => {
+    const current = known.get(edit.id);
+    if (!current) return [];
+    known.delete(edit.id); return [{ ...current, title: edit.title, included: edit.included }];
+  });
+  return { ...path, title: draft.title, chapters: [...chapters, ...known.values()] };
+}
 
-function PathEditor({ id }: { id: string }) {
+function PathEditor({ id, userId }: { id: string; userId: string }) {
   const navigate = useNavigate();
-  const { beforeLeaveRef } = useLearningNavigation();
+  const recovery = useLearningDraft(userId, `study-path:${id}`, isPathDraft);
+  const persistDraft = recovery.persist;
+  const restore = useRef(recovery.initial);
+  const [draftConflict, setDraftConflict] = useState<PathDraft | null>(null);
   const [path, setPath] = useState<StudyPath | null>(null);
   const [saved, setSaved] = useState('');
   const [busy, setBusy] = useState(false);
@@ -26,24 +46,33 @@ function PathEditor({ id }: { id: string }) {
   const [retry, setRetry] = useState(0);
   const [notice, setNotice] = useState('');
   const dirty = Boolean(path && JSON.stringify(path) !== saved);
-  const locked = busy || loading;
+  const locked = busy || loading || draftConflict !== null;
   useEffect(() => {
     const controller = new AbortController();
     setError(''); setLoading(true);
     readStudyPath(id, controller.signal).then(value => {
-      if (!controller.signal.aborted) { setPath(value); setSaved(JSON.stringify(value)); }
+      if (!controller.signal.aborted) {
+        const local = restore.current; restore.current = null;
+        setSaved(JSON.stringify(value));
+        if (local && local.baseRevision === value.revision) {
+          setPath(applyDraft(value, local)); setNotice('이 브라우저에 보관한 코스 편집 초안을 불러왔어요. 확인 후 변경 저장을 눌러 주세요.');
+        } else {
+          setPath(value);
+          if (local) setDraftConflict(local);
+        }
+      }
     }).catch(e => { if (!controller.signal.aborted) setError(message(e)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [id, retry]);
-  useEffect(() => {
-    beforeLeaveRef.current = async () => {
+  useLearningDraftGuard(busy, dirty, () => {
       if (busy || dirty) throw new Error('편집한 코스를 저장하거나 되돌린 뒤 이동해주세요.');
-    };
-    const beforeUnload = (event: BeforeUnloadEvent) => { if (dirty || busy) event.preventDefault(); };
-    window.addEventListener('beforeunload', beforeUnload);
-    return () => { beforeLeaveRef.current = null; window.removeEventListener('beforeunload', beforeUnload); };
-  }, [beforeLeaveRef, busy, dirty]);
+  });
+  useEffect(() => {
+    if (!path || !saved || draftConflict) return;
+    persistDraft(dirty ? { baseRevision: (JSON.parse(saved) as StudyPath).revision, title: path.title,
+      chapters: path.chapters.map(({ id: chapterId, title, included }) => ({ id: chapterId, title, included })) } : null);
+  }, [path, saved, dirty, draftConflict, persistDraft]);
   async function save() {
     if (!path || locked) return;
     setBusy(true); setError(''); setNotice('');
@@ -64,6 +93,10 @@ function PathEditor({ id }: { id: string }) {
     <div className="workflow-actions"><button type="button" className="workflow-button" disabled={busy || dirty} onClick={() => navigate('/study-paths')}>← 코스 목록</button>
       <button type="button" className="workflow-button" disabled={locked || dirty} onClick={() => setRetry(n => n + 1)}>학습 진도 새로고침</button></div>
     {error && <p role="alert">{error} {!path && <button type="button" onClick={() => setRetry(n => n + 1)}>다시 불러오기</button>}</p>}
+    {recovery.error && <p role="alert">{recovery.error}</p>}
+    {draftConflict && path && <div className="learning-notice" role="alert"><p>코스가 다른 화면에서 변경됐어요. 이 브라우저의 편집 초안을 적용할지 선택해 주세요.</p>
+      <div className="workflow-actions"><button type="button" disabled={busy || loading} onClick={() => { setPath(applyDraft(path, draftConflict)); setDraftConflict(null); }}>보관한 초안 적용</button>
+        <button type="button" disabled={busy || loading} onClick={() => setDraftConflict(null)}>서버 코스 사용</button></div></div>}
     {!path ? !error && <p role="status">코스를 불러오는 중…</p> : <>
       <Card className="workflow-panel workflow-stack">
         <label className="workflow-field">코스 이름<input maxLength={100} value={path.title} disabled={locked} onChange={e => setPath({ ...path, title: e.target.value })} /></label>
@@ -74,7 +107,7 @@ function PathEditor({ id }: { id: string }) {
           <button type="button" className="workflow-button" disabled={locked || !dirty} onClick={() => { setPath(JSON.parse(saved)); setError(''); }}>편집 되돌리기</button>
           {progress!.next && <button type="button" className="workflow-primary" disabled={locked || dirty} onClick={() => { void start(progress!.next!.id); }}>다음 챕터 학습 →</button>}</div>
         {loading && <p role="status">최신 학습 진도를 확인하는 중…</p>}
-        {dirty && <p className="workflow-muted">저장하지 않은 변경이 있어요. 학습 전에 저장해주세요.</p>}
+        {dirty && <p className="workflow-muted">편집 초안은 이 브라우저에 보관됩니다. 학습 전에 변경 저장을 눌러 주세요.</p>}
         {notice && <p role="status">{notice}</p>}
       </Card>
       <ol className="workflow-stack" aria-label="챕터 순서" style={{ paddingLeft: 24 }}>{path.chapters.map((chapter, index) => <li key={chapter.id}>
@@ -172,6 +205,6 @@ export default function StudyPaths() {
   const [params] = useSearchParams();
   const id = params.get('path');
   return <LearningLayout active="학습 코스"><div className="workflow-page-heading"><h1>학습 코스</h1><p className="workflow-muted">여러 강의자료를 순서대로 학습하고 이어가세요.</p></div>
-    {!user ? <p><Link to="/auth">로그인</Link>하면 내 자료로 학습 코스를 만들 수 있어요.</p> : id ? <PathEditor key={`${user.id}:${id}`} id={id} /> : <PathList key={user.id} />}
+    {!user ? <p><Link to="/auth">로그인</Link>하면 내 자료로 학습 코스를 만들 수 있어요.</p> : id ? <PathEditor key={`${user.id}:${id}`} id={id} userId={user.id} /> : <PathList key={user.id} />}
   </LearningLayout>;
 }

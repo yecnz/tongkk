@@ -21,6 +21,7 @@ import SaveWrongCard from './SaveWrongCard';
 
 let root: Root, container: HTMLDivElement;
 beforeEach(() => {
+  localStorage.clear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.clearAllMocks(); state.cards = []; state.lostSave = false;
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ cards: [{ front: '프로세스란?', back: '실행 중인 프로그램', source_page: 2 }] })));
   state.from.mockImplementation(() => ({

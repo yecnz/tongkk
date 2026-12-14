@@ -93,6 +93,7 @@ function SessionBoundary() {
     h('button', { onClick: () => { findSession(id).session_status = 'completed'; findSession(id).completed = true; } }, '모든 확인 활동 종료'));
 }
 beforeEach(() => {
+  localStorage.clear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('fetch', vi.fn(server));
   stored = null; calls = []; failNextStart = false; failNextRead = false; failNextSave = false; pauseRead = null; sessionCount = 0; guardBlocked = false;

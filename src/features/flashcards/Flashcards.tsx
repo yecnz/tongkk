@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../AuthContext';
 import CustomSelect from '../../components/CustomSelect';
 import { fetchCourses, type CourseRecord } from '../../services/courses';
@@ -7,7 +7,7 @@ import { loadCourseMaterialsFromServer, type CourseMaterial } from '../../servic
 import { deleteFlashcard, dueFlashcards, generateFlashcards, loadFlashcards, rateFlashcard, saveFlashcard, type Flashcard, type FlashcardRating } from '../../services/flashcards';
 import LearningLayout from '../learningSession/LearningLayout';
 import LearningLink from '../learningSession/LearningLink';
-import { useLearningNavigation } from '../learningSession/navigation';
+import { useLearningDraft, useLearningDraftGuard } from '../learningSession/useLearningDraft';
 import Markdown from '../learningSession/LearningMarkdown';
 import { SourceLink } from '../sources/SourceLink';
 import '../../styles/learning-workflow.css';
@@ -15,21 +15,33 @@ import './Flashcards.css';
 
 const ratings: [FlashcardRating, string][] = [['again', '다시'], ['hard', '어려움'], ['good', '알겠음'], ['easy', '쉬움']];
 type Draft = { key: string; front: string; back: string; source_page: number | null; saved: boolean; submitted?: boolean };
-function Workspace() {
-  const { beforeLeaveRef } = useLearningNavigation();
+type WorkspaceDraft = { courseId: string; materialId: string; drafts: Draft[] };
+function isWorkspaceDraft(value: unknown): value is WorkspaceDraft {
+  const draft = value as WorkspaceDraft | null;
+  return !!draft && typeof draft.courseId === 'string' && typeof draft.materialId === 'string' && Array.isArray(draft.drafts)
+    && draft.drafts.length <= 100 && draft.drafts.every(item => typeof item.key === 'string' && typeof item.front === 'string'
+      && item.front.length <= 2000 && typeof item.back === 'string' && item.back.length <= 8000 && typeof item.saved === 'boolean'
+      && (item.source_page === null || Number.isInteger(item.source_page)));
+}
+function Workspace({ userId }: { userId: string }) {
+  const [query] = useSearchParams();
+  const requestedCard = query.get('card');
+  const recovery = useLearningDraft(userId, 'flashcards', isWorkspaceDraft);
+  const persistDraft = recovery.persist;
   const [courses, setCourses] = useState<CourseRecord[]>([]);
   const [cards, setCards] = useState<Flashcard[]>([]);
-  const [courseId, setCourseId] = useState('');
+  const [courseId, setCourseId] = useState(recovery.initial?.courseId || '');
   const [materials, setMaterials] = useState<CourseMaterial[]>([]);
-  const [materialId, setMaterialId] = useState('');
-  const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [mode, setMode] = useState<'review' | 'create' | 'library'>('review');
+  const [materialId, setMaterialId] = useState(recovery.initial?.materialId || '');
+  const [drafts, setDrafts] = useState<Draft[]>(recovery.initial?.drafts || []);
+  const [mode, setMode] = useState<'review' | 'create' | 'library'>(!requestedCard && recovery.initial?.drafts.length ? 'create' : 'review');
+  const materialCourse = useRef(courseId);
   const [revealed, setRevealed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(recovery.initial?.drafts.length ? '이 브라우저에 보관한 카드 초안을 불러왔어요. 내용을 확인하고 저장해 주세요.' : '');
   const [retry, setRetry] = useState(0);
   const [materialLoading, setMaterialLoading] = useState(false);
   const [removeId, setRemoveId] = useState<string | null>(null);
@@ -38,7 +50,7 @@ function Workspace() {
   const [pendingRating, setPendingRating] = useState<FlashcardRating | null>(null);
   const course = courses.find(item => item.id === courseId);
   const queue = dueFlashcards(cards);
-  const current = queue[0];
+  const current = queue.find(card => card.id === requestedCard) || queue[0];
   const material = materials.find(item => item.id === materialId);
   const dirty = drafts.some(draft => !draft.saved && Boolean(draft.front.trim() || draft.back.trim()));
   const courseName = (id: string) => courses.find(item => item.id === id)?.name || '과목';
@@ -48,34 +60,35 @@ function Workspace() {
     if (revealed && mode === 'review') answerRef.current?.focus({ preventScroll: true });
   }, [revealed, mode, current?.id]);
 
-  useEffect(() => {
-    beforeLeaveRef.current = async () => {
+  useLearningDraftGuard(busy, dirty, () => {
       if (busy) throw new Error('카드 처리가 끝난 뒤 이동해주세요.');
       if (dirty && !window.confirm('저장하지 않은 카드 초안이 있어요. 저장하지 않고 이동할까요?')) throw new Error('카드 초안을 확인하고 저장해주세요.');
-    };
-    const prevent = (event: BeforeUnloadEvent) => { if (dirty || busy) event.preventDefault(); };
-    window.addEventListener('beforeunload', prevent);
-    return () => { beforeLeaveRef.current = null; window.removeEventListener('beforeunload', prevent); };
-  }, [beforeLeaveRef, busy, dirty]);
+  });
+  useEffect(() => {
+    const unsaved = drafts.filter(draft => !draft.saved);
+    persistDraft(unsaved.length ? { courseId, materialId, drafts: unsaved } : null);
+  }, [courseId, materialId, drafts, persistDraft]);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true); setError(''); setLoadError('');
     Promise.all([fetchCourses(), loadFlashcards()]).then(([available, saved]) => {
-      if (!cancelled) { setCourses(available); setCards(saved); setCourseId(previous => available.some(item => item.id === previous) ? previous : available[0]?.id || ''); }
+      if (!cancelled) { setCourses(available); setCards(saved); setCourseId(previous => available.some(item => item.id === previous) ? previous : available[0]?.id || '');
+        setDrafts(previous => previous.map(draft => saved.some(card => card.origin_key === draft.key) ? { ...draft, saved: true } : draft)); }
     }).catch(e => { if (!cancelled) setLoadError(e.message); }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [retry]);
   useEffect(() => {
     let cancelled = false;
-    setMaterials([]); setMaterialId(''); setDrafts([]);
+    setMaterials([]);
+    if (materialCourse.current !== courseId) { setMaterialId(''); setDrafts([]); materialCourse.current = courseId; }
     if (!course) { setMaterialLoading(false); return; }
     setMaterialLoading(true);
     loadCourseMaterialsFromServer(course.name, { includeMarkdown: true }).then(rows => {
       if (!cancelled) setMaterials(rows);
     }).catch(e => { if (!cancelled) setLoadError(e.message); }).finally(() => { if (!cancelled) setMaterialLoading(false); });
     return () => { cancelled = true; };
-  }, [course]);
+  }, [course, courseId]);
 
   async function action(work: () => Promise<void>) {
     setBusy(true); setError('');
@@ -112,12 +125,14 @@ function Workspace() {
       <button type="button" key={value} disabled={busy || !!pendingRating} aria-pressed={mode === value} onClick={() => { setMode(value); setError(''); setNotice(''); }}>{label}</button>)}</nav>
     {loadError && <div className="learning-notice learning-error" role="alert">{loadError} <button type="button" disabled={busy} onClick={() => { if (discardDrafts()) setRetry(value => value + 1); }}>다시 불러오기</button></div>}
     {error && <div className="learning-notice learning-error" role="alert">{error}</div>}
+    {recovery.error && <p className="learning-notice learning-error" role="alert">{recovery.error}</p>}
     {notice && <p role="status" className="learning-notice">{notice}</p>}
     {loading ? <p role="status">카드를 불러오는 중…</p> : mode === 'review' ? <>
       {!current ? <div className="workflow-panel workflow-stack"><h2>{cards.length ? '지금 복습할 카드를 모두 확인했어요' : '첫 암기 카드를 만들어 보세요'}</h2><p>자료에서 카드를 만들거나 오답 문항에서 가져올 수 있어요.</p>
-        <div className="flashcard-actions"><button type="button" className="workflow-primary" onClick={() => setMode('create')}>카드 만들기</button><LearningLink to="/review?tab=wrong">오답에서 가져오기</LearningLink></div></div>
+        <div className="flashcard-actions"><LearningLink className="workflow-button workflow-primary" to="/review?tab=today">오늘 복습으로 돌아가기</LearningLink><button type="button" onClick={() => setMode('create')}>카드 만들기</button><LearningLink to="/review?tab=wrong">오답에서 가져오기</LearningLink></div></div>
         : <section className="flashcard-review workflow-stack" aria-label="복습 카드">
           <header className="flashcard-review-meta"><span>{courseName(current.course_id)}</span><span>남은 카드 {queue.length}개</span></header>
+          <LearningLink className="workflow-button" to="/review?tab=today">오늘 복습으로 돌아가기</LearningLink>
           <article className="flashcard-study-card" data-side={revealed ? 'answer' : 'question'} aria-label={revealed ? '답 카드' : '질문 카드'}>
             <div className="flashcard-face"><p className="flashcard-label">질문</p><Markdown text={current.front} /></div>
             {revealed ? <div className="flashcard-answer" ref={answerRef} tabIndex={-1} role="region" aria-label="답"><p className="flashcard-label">답</p><Markdown text={current.back} /></div>
@@ -141,7 +156,7 @@ function Workspace() {
           {material && <><button type="button" className="workflow-primary" disabled={busy || material.markdown.trim().length < 20} onClick={() => { if (discardDrafts()) void action(async () => { const result = await generateFlashcards(material.markdown); setDrafts(result.cards.map(item => ({ ...item, key: crypto.randomUUID(), saved: false }))); }); }}>{busy ? '처리 중…' : '자료에서 카드 초안 만들기'}</button>
             {material.markdown.length > 60000 && <p className="workflow-muted">긴 자료는 앞부분 60,000자에서 카드를 만듭니다.</p>}</>}
           <button type="button" disabled={busy} onClick={() => setDrafts(previous => [...previous, { key: crypto.randomUUID(), front: '', back: '', source_page: null, saved: false }])}>직접 카드 추가</button></div>
-        {drafts.length > 0 && <p>질문과 답을 확인하고 내 말로 수정한 뒤 저장하세요.</p>}
+        {drafts.length > 0 && <p>질문과 답을 확인하고 내 말로 수정한 뒤 저장하세요. 저장 전 초안은 이 브라우저에 보관됩니다.</p>}
         {drafts.map((draft, index) => <section key={draft.key} className="workflow-panel workflow-stack flashcard-draft" aria-label={`카드 초안 ${index + 1}`}>
           <header className="flashcard-draft-heading"><h2>카드 {index + 1}</h2><span className="workflow-meta">{draft.saved ? '저장됨' : '초안'}</span></header>
           <label className="workflow-field flashcard-draft-question"><span className="flashcard-label">질문</span><textarea maxLength={2000} rows={3} value={draft.front} disabled={busy || draft.saved || draft.submitted} onChange={e => setDrafts(previous => previous.map(item => item.key === draft.key ? { ...item, front: e.target.value } : item))} /></label>
@@ -161,5 +176,5 @@ function Workspace() {
 }
 export default function Flashcards() {
   const { user } = useAuth();
-  return <LearningLayout active="암기 카드">{user ? <Workspace key={user.id} /> : <p>암기 카드를 저장하고 복습하려면 <Link to="/auth">로그인</Link>해주세요.</p>}</LearningLayout>;
+  return <LearningLayout active="암기 카드">{user ? <Workspace key={user.id} userId={user.id} /> : <p>암기 카드를 저장하고 복습하려면 <Link to="/auth">로그인</Link>해주세요.</p>}</LearningLayout>;
 }

@@ -14,12 +14,13 @@ import Flashcards from './Flashcards';
 let root: Root, container: HTMLDivElement;
 const card = { id: 'card', course_id: 'course', front: '인출 질문', back: '숨겨진 정답', due_at: '2026-01-01T00:00:00Z', revision: 0, reviews: 0 };
 beforeEach(() => {
+  localStorage.clear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.clearAllMocks();
   mocks.load.mockResolvedValue([card]);
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
-async function render() { await act(async () => root.render(h(MemoryRouter, null, h(Flashcards)))); }
+async function render(path = '/flashcards') { await act(async () => root.render(h(MemoryRouter, { initialEntries: [path] }, h(Flashcards)))); }
 async function click(label: string) {
   const button = Array.from(container.querySelectorAll('button')).find(item => item.textContent === label);
   expect(button, label).toBeDefined();
@@ -43,6 +44,16 @@ it('requires recall before showing the answer and records the selected rating', 
   await click('알겠음');
   expect(mocks.rate).toHaveBeenCalledWith(card, 'good', expect.any(String));
   expect(container.textContent).toContain('지금 복습할 카드를 모두 확인했어요');
+});
+
+it('starts the card selected from the unified review list and keeps the answer hidden', async () => {
+  mocks.load.mockResolvedValue([card, { ...card, id: 'selected', front: '선택한 암기 질문', back: '선택한 카드 정답' }]);
+  await render('/flashcards?card=selected');
+  const study = container.querySelector('[aria-label="질문 카드"]')!;
+  expect(study.textContent).toContain('선택한 암기 질문');
+  expect(study.textContent).not.toContain('인출 질문');
+  expect(container.textContent).not.toContain('선택한 카드 정답');
+  expect(container.querySelector('a[href="/review?tab=today"]')).not.toBeNull();
 });
 it('retries a lost response with the same request key and rating', async () => {
   mocks.rate.mockRejectedValueOnce(new Error('연결 끊김')).mockResolvedValueOnce({ ...card, due_at: '2099-01-01T00:00:00Z' });
