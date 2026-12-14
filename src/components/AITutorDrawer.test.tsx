@@ -112,7 +112,7 @@ it.each(['open', 'refresh'])('ignores stale %s-session work without clearing the
   await render('A');
   await click('대화 목록');
   if (kind === 'refresh') await click('새 대화 시작');
-  else await act(async () => { [...container.querySelectorAll('button[role=menuitem]')].find(button => button.textContent?.includes('대화 A2'))!.click(); });
+  else await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button[role=menuitem]')].find(button => button.textContent?.includes('대화 A2'))!.click(); });
   await render('B');
   await act(async () => old.resolve(kind === 'refresh' ? [session('stale-list')] : [{ role: 'assistant', content: '오래된 대화 본문' }]));
   expect(container.querySelector('textarea')!.disabled).toBe(true);

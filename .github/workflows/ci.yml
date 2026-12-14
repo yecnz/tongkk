@@ -44,6 +44,8 @@ jobs:
         run: npm run test:study-paths-db
       - name: Cross-account database reference isolation
         run: npm run test:security-db
+      - name: Worker recovery, history and preparation status isolation
+        run: npm run test:recovery-db
       - name: Build
         run: npm run build
 

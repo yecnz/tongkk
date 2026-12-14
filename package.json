@@ -22,6 +22,7 @@
     "test:flashcards-db": "node scripts/test-flashcards-db.mjs",
     "test:study-paths-db": "node scripts/test-study-paths-db.mjs",
     "test:security-db": "node scripts/test-security-db.mjs",
+    "test:recovery-db": "node scripts/test-worker-recovery.mjs && node scripts/test-learning-history-db.mjs && node scripts/test-preparation-statuses.mjs && node scripts/test-preparation-idempotency.mjs",
     "menubar:dev": "tauri dev",
     "menubar:build": "tauri build"
   },
