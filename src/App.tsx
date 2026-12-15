@@ -1,5 +1,5 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { lazy, Suspense, useEffect } from "react";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigationType } from "react-router-dom";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from "react";
 import { AuthProvider, useAuth } from "./AuthContext";
 import { AuthGateProvider } from "./AuthGateContext";
 import { CourseProvider } from "./CourseContext";
@@ -69,6 +69,15 @@ function ThemeSync() {
 
 function AppShell() {
   const { user, loading } = useAuth();
+  const { pathname, hash } = useLocation();
+  const navigationType = useNavigationType();
+  const lastPage = useRef(pathname);
+  useLayoutEffect(() => {
+    if (lastPage.current !== pathname && navigationType !== "POP" && !hash) {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }
+    lastPage.current = pathname;
+  }, [pathname, hash, navigationType]);
 
   if (loading) {
     return (

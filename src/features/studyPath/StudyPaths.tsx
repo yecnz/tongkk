@@ -11,7 +11,6 @@ import LearningLayout from '../learningSession/LearningLayout';
 import LearningLink from '../learningSession/LearningLink';
 import { useLearningNavigation } from '../learningSession/navigation';
 import { useLearningDraft, useLearningDraftGuard } from '../learningSession/useLearningDraft';
-import '../../styles/learning-workflow.css';
 import './StudyPaths.css';
 
 const message = (error: unknown) => error instanceof Error ? error.message : '처리하지 못했어요. 다시 시도해주세요.';

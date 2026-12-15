@@ -121,5 +121,5 @@ export default function ReviewPractice() {
   const { user } = useAuth(); const { cardId } = useParams();
   if (!user) return <Navigate to="/auth" replace />;
   if (!cardId) return <Navigate to="/learn" replace />;
-  return <LearningLayout><Practice key={`${user.id}:${cardId}`} id={cardId} userId={user.id} /></LearningLayout>;
+  return <LearningLayout active="오답 노트"><Practice key={`${user.id}:${cardId}`} id={cardId} userId={user.id} /></LearningLayout>;
 }
