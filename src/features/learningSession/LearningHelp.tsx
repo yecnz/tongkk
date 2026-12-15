@@ -35,6 +35,5 @@ export default function LearningHelp({ item, blocked, selfCheck, canRequest, onH
           <button type="button" key={value} onClick={() => onSelfCheck(value)}>{label}</button>)}
       </fieldset>}
     </div>
-    {canRequest && <p className="learning-caption learning-help-policy">도움 사용 여부가 학습 기록에 남아요.</p>}
   </section>;
 }

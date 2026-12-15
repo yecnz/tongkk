@@ -136,7 +136,7 @@ export default function RecallInput({ session, userId, busy, disabled, onSave, o
         : <p role="status">최신 서버 답변을 확인하는 중…</p>}
     </div>}
     <label className="learning-answer-label" htmlFor="recall-answer">내 설명</label>
-    <p id="recall-instruction" className="learning-caption">기억나는 핵심을 내 말로 설명해 주세요. 필요하면 아래에서 힌트를 볼 수 있어요.</p>
+    <p id="recall-instruction" className="learning-caption">기억나는 핵심 내용을 나만의 표현으로 설명해 주세요. 필요하면 아래에서 힌트를 볼 수 있어요.</p>
     <textarea id="recall-answer" value={text} maxLength={4000} disabled={busy || disabled || submitting} aria-describedby="recall-instruction recall-save-status"
       onChange={event => edit(event.target.value)} onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} />
     <p id="recall-save-status" className="learning-caption learning-save-status" aria-live="polite">

@@ -48,7 +48,7 @@ export default function ConceptHistory() {
   return <div className="workflow-surface workflow-stack"><h2 className="workflow-view-title">개념별 학습 기록</h2>
     {error ? <p role="alert">{error} <button type="button" onClick={() => setRetry(n => n + 1)}>다시 불러오기</button></p>
       : !data ? <p role="status">기록을 불러오는 중…</p> : <>
-        <p className="workflow-muted">학습한 개념 {data.total}개 · 자료 버전별로 기록해요.</p>
+        <p className="workflow-muted">학습한 개념 {data.total}개</p>
         {data.concepts.map(c => <Card key={c.id} className="workflow-panel workflow-stack"><div className="workflow-card-heading"><h3>{c.title}</h3><span className="workflow-badge" data-state={c.state}>{labels[c.state]}</span></div><p className="workflow-meta">수행 근거 {c.evidence_count}개</p>
           <button type="button" className="workflow-button" onClick={() => setParams({ view: 'concepts', conceptId: c.id })}>변화와 근거 보기 →</button></Card>)}
         {!data.total && <p>학습한 개념이 없습니다. 설명 학습을 시작해 주세요.</p>}

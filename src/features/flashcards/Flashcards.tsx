@@ -157,7 +157,6 @@ function Workspace({ userId }: { userId: string }) {
             <section className="flashcard-assessment" aria-labelledby="flashcard-rating-heading"><h2 id="flashcard-rating-heading">답을 보기 전에 얼마나 떠올렸나요?</h2>
               <div className="flashcard-ratings">{ratings.map(([value, label]) => <button type="button" key={value} disabled={busy || (!!pendingRating && pendingRating !== value)} onClick={() => rate(value)}>{pendingRating === value ? `${label} · 다시 저장` : label}</button>)}</div>
               {pendingRating && !busy && <button type="button" onClick={() => { if (discardDrafts()) { pending.current = null; setPendingRating(null); setRevealed(false); setRetry(value => value + 1); } }}>최신 복습 상태 확인</button>}
-              <p className="workflow-meta">자기평가에 따라 다음 복습을 정해요. 개념 이해도 평가와는 별도로 기록합니다.</p>
             </section>
             {source(current)}
           </>}

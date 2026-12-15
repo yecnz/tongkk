@@ -184,7 +184,7 @@ function PathList() {
     {error && <p role="alert">{error} <button type="button" disabled={busy} onClick={() => setRetry(n => n + 1)}>다시 불러오기</button></p>}
     {loading ? <Card className="workflow-panel workflow-muted" role="status">코스를 불러오는 중…</Card> : <>
       <Card className="workflow-panel workflow-stack"><h2>강의자료로 코스 만들기</h2>
-        <p className="workflow-muted">최대 6개 자료를 챕터로 나눕니다. AI 초안을 만든 뒤 제목·순서·포함 여부를 편집할 수 있어요.</p>
+        <p className="workflow-muted">강의자료 최대 6개</p>
         {!courses.length ? !error && <div className="workflow-empty">
           <h3>먼저 강의를 추가해 주세요</h3>
           <Link className="workflow-button workflow-primary" to="/">대시보드로 이동</Link>

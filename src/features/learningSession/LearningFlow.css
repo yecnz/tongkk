@@ -16,7 +16,6 @@
 .learning-help-inline .learning-help-buttons button { min-height: 44px; font-size: 13px; }
 .learning-help-inline .learning-help-steps { gap: 16px; }
 .learning-help-inline .learning-source { margin-top: 16px; padding-top: 16px; }
-.learning-help-inline .learning-help-policy { margin-top: 12px; }
 .learning-recall-submit { margin-top: 20px; }
 .learning-answer-comparison { display: grid; gap: 16px; margin: 20px 0; }
 .learning-answer-panel, .learning-feedback-panel { min-width: 0; padding: 18px; border: 1px solid var(--color-border-soft); border-radius: 12px; }

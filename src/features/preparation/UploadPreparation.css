@@ -12,7 +12,6 @@
 .upload-preparation-heading button:is(:hover, [aria-expanded="true"]) { background: var(--color-muted-surface); color: var(--color-text-strong); }
 .upload-preparation-details { padding: 12px; background: var(--color-muted-surface); border-radius: var(--ui-radius); }
 .upload-preparation-details p + p { margin-top: 6px; }
-.upload-preparation strong { color: var(--color-pink-deep); }
 .upload-preparation-notice {
   padding: 10px 12px; border-radius: var(--ui-radius); overflow-wrap: anywhere;
   background: var(--color-tint-cyan); color: var(--color-cyan-deep); font-size: var(--ui-caption);

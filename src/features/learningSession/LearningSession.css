@@ -126,7 +126,6 @@
 .learning-help-content > .learning-full-button { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 13px; touch-action: manipulation; }
 .learning-source { border-top: 1px solid var(--color-border-soft); padding-top: 18px; margin-top: 20px; }
 .learning-page .learning-source-button { display: block; width: 100%; margin-top: 12px; font-size: 12px; text-align: left; }
-.learning-help-policy { margin: 18px 0 0; font-size: 11px; }
 .learning-self-check { padding: 0; margin: 20px 0 0; border: 0; min-width: 0; }
 .learning-self-check legend { margin-bottom: 10px; font-size: 12px; color: var(--color-text-secondary); }
 .learning-self-check button { width: 100%; margin-top: 8px; font-size: 12px; }
