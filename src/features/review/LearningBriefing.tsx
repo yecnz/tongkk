@@ -41,8 +41,8 @@ export default function LearningBriefing({ resumePoint }: { resumePoint?: Resume
     return () => { active = false; };
   }, [user, retry]);
   if (!user) return null;
-  return <Card className="workflow-surface workflow-panel workflow-briefing" aria-label="이어서 학습하기">
-    <div className="workflow-heading"><h2 className="workflow-panel-title">이어서 학습하기</h2><Link to="/learn" className="workflow-button">새 학습 →</Link></div>
+  return <Card className="workflow-surface workflow-panel workflow-briefing" role="region" aria-labelledby="resume-heading">
+    <div className="workflow-heading"><h2 id="resume-heading">이어서 학습하기</h2><Link to="/learn" className="workflow-button">학습 시작하기</Link></div>
     {(visibleResume || visibleSessions.length > 0) && <ul className="workflow-briefing-list">
       {visibleResume && <li className="workflow-briefing-item"><Link className="workflow-briefing-link" to={visibleResume.route} state={visibleResume.state}><span><strong>{visibleResume.title}</strong><small>{visibleResume.course} · {visibleResume.activity}</small></span><span className="workflow-row-action">이어서 하기 →</span></Link>
         <ResumeDismissButton title={visibleResume.title} onDismiss={() => dismissItem(resumeKey)} /></li>}

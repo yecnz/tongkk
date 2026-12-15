@@ -19,6 +19,7 @@ import { loadSummariesFromServer, countSummariesFromServer, type SavedSummary } 
 import { loadQuizSetsFromServer, countQuizSetsFromServer, type SavedQuizSet } from "../services/quizSets";
 import { loadQuizAttemptsFromServer } from "../services/quizAttempts";
 import { buildBriefing } from "../services/briefing";
+import { learningTargetUrl } from "../services/learningTargets";
 import { generateStudyPlan, type StudyPlanMode, type StudyPlanGoal, type StudyPlanFamiliarity } from "../services/studyPlan";
 import {
   isPaceSprint,
@@ -1007,7 +1008,7 @@ export default function Dashboard() {
   // AI 계획 항목의 딥링크: 클릭 한 번으로 해당 학습 화면에 진입시켜 실행 마찰을 줄인다.
   const planActionLabels: Record<PlanAction, string> = {
     retry_quiz: "퀴즈 다시 풀기",
-    review_wrong: "오답 확인하기",
+    review_wrong: "오답 문항 보기",
     review_summary: "요약 복습하기",
     read_material: "자료 보기",
     make_quiz: "퀴즈 만들기",
@@ -1020,12 +1021,12 @@ export default function Dashboard() {
   };
   const openPlanAction = (plan: Plan) => {
     if (!plan.action) return;
+    const course = resolvePlanCourse(plan.course);
     if (plan.action === "review_wrong") {
-      navigate(pageRoutes["오답 노트"]);
+      navigate(learningTargetUrl({ kind: "wrong", course }));
       return;
     }
     // 퀴즈/요약 페이지는 과목 핸드오프 없이 진입하면 대시보드로 돌아오므로 과목이 풀릴 때만 이동.
-    const course = resolvePlanCourse(plan.course);
     if (!course) return;
     if (plan.action === "retry_quiz" || plan.action === "make_quiz") {
       navigate(pageRoutes["퀴즈 생성"], { state: { course, fromDashboard: true } });
@@ -1316,42 +1317,41 @@ export default function Dashboard() {
         <TutorialHelpButton tutorialKey="dashboard" />
       </div>
 
-      <div className="app-container">
+      <main className="app-container dashboard-content">
+        <h1 className="sr-only">대시보드</h1>
         <LearningBriefing
           key={user?.id || 'guest'}
           resumePoint={resumePoint && courses.includes(resumePoint.course) ? resumePoint : null}
         />
         <div className="dash-main-grid">
-          <div style={{ gridColumn: '1 / -1' }}><StudyTools key={user?.id || 'guest'} /></div>
+          <StudyTools key={user?.id || 'guest'} />
           {/* 강의 목록 카드 그리드 */}
-          <div>
+          <section aria-labelledby="courses-heading">
+            <h2 id="courses-heading" className="dashboard-section-title">강의</h2>
             {!hasLoadedCourses ? (
               /* 첫 동기화 전에는 빈 상태 대신 스켈레톤 — 재진입 시 "강의가 없습니다"가
                  깜빡여 데이터가 사라진 것처럼 보이는 문제를 막는다. */
-              <div aria-hidden style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
+              <div aria-hidden className="dashboard-course-grid">
                 {[0, 1, 2].map(i => (
-                  <Card key={i} style={{ minHeight: 120, padding: 20 }}>
+                  <Card key={i} className="dashboard-panel">
                     <div className="tongkk-skeleton-block" style={{ width: "55%", height: 18, marginBottom: 12 }} />
                     <div className="tongkk-skeleton-block" style={{ width: "75%", height: 13 }} />
                   </Card>
                 ))}
               </div>
             ) : courses.length === 0 ? (
-              <div style={{
-                minHeight: 300, display: "flex", flexDirection: "column",
-                alignItems: "center", justifyContent: "center", textAlign: "center", color: "var(--color-text-secondary)",
-              }}>
-                <h2 style={{ margin: "0 0 8px", fontSize: 20, fontWeight: 850, color: "var(--color-text-strong)" }}>아직 등록된 강의가 없습니다.</h2>
+              <Card className="dashboard-panel dashboard-empty-courses">
+                <h3>아직 등록된 강의가 없습니다.</h3>
                 <p style={{ margin: "0 0 20px", fontSize: 14, lineHeight: 1.7, color: "var(--color-muted)" }}>
                   강의를 만들고 강의자료를 올려보세요.<br />AI로 요약·퀴즈·학습 계획을 만드세요.
                 </p>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center" }}>
-                  <button type="button" className="dashboard-action dashboard-action--brand" onClick={() => { if (!requireAuth("강의를 추가하려면 로그인이 필요해요")) return; setShowAddCourse(true); }}>+ 강의 추가하기</button>
-                  <button type="button" className="dashboard-action dashboard-action--text" onClick={openSampleDemo}>예시로 둘러보기</button>
+                  <button type="button" className="workflow-button workflow-primary" onClick={() => { if (!requireAuth("강의를 추가하려면 로그인이 필요해요")) return; setShowAddCourse(true); }}>+ 강의 추가하기</button>
+                  <button type="button" className="workflow-button" onClick={openSampleDemo}>예시로 둘러보기</button>
                 </div>
-              </div>
+              </Card>
             ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
+              <div className="dashboard-course-grid">
                 {courses.map(course => {
                   const stats = courseStats[course] || defaultStats;
                   const statsLabel = stats.loading
@@ -1360,45 +1360,27 @@ export default function Dashboard() {
                   return (
                     <Card
                       key={course}
-                      className="tongkk-hover-lift"
-                      style={{
-                        minHeight: 120, position: "relative",
-                        // hover 시 transform이 쌓임 맥락을 만들어 메뉴 zIndex가 카드 안에 갇힌다 → 메뉴가 열린 카드 자체를 위로 올려 아래 카드에 가리지 않게.
-                        zIndex: openCourseMenu === course ? 30 : undefined,
-                        display: "flex", flexDirection: "column", justifyContent: "space-between",
-                        transition: "transform 0.15s ease, box-shadow 0.15s ease",
-                      }}
+                      className="dashboard-course-card tongkk-hover-lift"
+                      style={{ zIndex: openCourseMenu === course ? 30 : undefined }}
                     >
                       <button
                         type="button"
                         onClick={() => openCourseDetail(course)}
                         aria-label={`${course} 강의 자료 보기`}
-                        style={{
-                          display: "flex", flex: 1, flexDirection: "column", gap: 10,
-                          width: "100%", padding: 20, border: "none", borderRadius: 18,
-                          background: "transparent", textAlign: "left", cursor: "pointer",
-                        }}
+                        className="dashboard-course-open"
                       >
-                        <span style={{ marginRight: 44, fontSize: 17, fontWeight: 850, color: "var(--color-text-strong)", lineHeight: 1.35, wordBreak: "break-word" }}>
-                          {course}
-                        </span>
-                        <span style={{ fontSize: 13, color: stats.error ? "var(--color-danger)" : "var(--color-text-secondary)", fontWeight: 700 }}>
+                        <strong>{course}</strong>
+                        <span style={{ color: stats.error ? "var(--color-danger)" : "var(--color-text-secondary)" }}>
                           {stats.error ? "정보를 불러오지 못했습니다" : statsLabel}
                         </span>
                       </button>
                       <button
                         type="button"
-                        className="tongkk-hover-dim"
+                        className="dashboard-course-menu dashboard-icon-action tongkk-hover-dim"
                         aria-label={`${course} 관리 메뉴`}
+                        aria-expanded={openCourseMenu === course}
                         onClick={e => { e.stopPropagation(); setOpenCourseMenu(prev => prev === course ? null : course); }}
-                        style={{
-                          // 모바일 터치를 고려해 히트 영역을 38px 이상으로 유지한다.
-                          position: "absolute", top: 10, right: 10,
-                          width: 38, height: 38, borderRadius: 10, border: "1px solid var(--color-border-soft)",
-                          background: openCourseMenu === course ? "var(--color-surface)" : "var(--color-card)",
-                          color: "var(--color-muted)", cursor: "pointer", fontSize: 18, lineHeight: "34px", padding: 0,
-                        }}
-                      >...</button>
+                      >⋯</button>
                       {openCourseMenu === course && (
                         <div onClick={e => e.stopPropagation()} style={{
                           position: "absolute", right: 10, top: 52, width: 128, padding: 6,
@@ -1413,20 +1395,18 @@ export default function Dashboard() {
                     </Card>
                   );
                 })}
-                <button type="button" className="dashboard-action dashboard-course-add" onClick={() => { if (!requireAuth("강의를 추가하려면 로그인이 필요해요")) return; setShowAddCourse(true); }}>+ 강의 추가하기</button>
+                <button type="button" className="workflow-button dashboard-course-add" onClick={() => { if (!requireAuth("강의를 추가하려면 로그인이 필요해요")) return; setShowAddCourse(true); }}>+ 강의 추가하기</button>
               </div>
             )}
-          </div>
+          </section>
 
           {/* D-day + 학습 계획 */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+          <div className="dashboard-agenda">
             {/* D-day */}
-            <Card style={{ padding: 20 }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "var(--color-pink-deep)" }}>D-day</h3>
-                <button type="button" onClick={() => { if (!requireAuth("D-day를 추가하려면 로그인이 필요해요")) return; setShowAddDday(true); }} aria-label="D-day 추가" title="D-day 추가" style={{
-                  background: "none", border: "none", fontSize: 20, color: "var(--color-pink-deep)", cursor: "pointer", lineHeight: 1
-                }}>+</button>
+            <Card className="dashboard-panel">
+              <div className="dashboard-panel-heading">
+                <h2 className="dashboard-section-title">D-day</h2>
+                <button type="button" className="dashboard-icon-action tongkk-hover-dim" onClick={() => { if (!requireAuth("D-day를 추가하려면 로그인이 필요해요")) return; setShowAddDday(true); }} aria-label="D-day 추가" title="D-day 추가">+</button>
               </div>
               {sortedDdays.length === 0 ? (
                 <p style={{ color: "var(--color-muted)", fontSize: 13, textAlign: "center", padding: "10px 0" }}>설정된 D-day가 없습니다</p>
@@ -1449,7 +1429,7 @@ export default function Dashboard() {
                           }}>{ddayTypeLabels[type]}</span>
                           <span style={{ fontSize: 14, fontWeight: 500, color: "var(--color-text-strong)", wordBreak: "break-word" }}>{d.subj}</span>
                         </div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: 8, flexShrink: 0 }}>
                           <span style={{ fontSize: 14, fontWeight: 700, color: left <= 7 ? "var(--color-pink-deep)" : "var(--color-cyan-deep)" }}>
                             {left > 0 ? `D-${left}` : left === 0 ? "D-Day!" : `D+${Math.abs(left)}`}
                           </span>
@@ -1479,20 +1459,15 @@ export default function Dashboard() {
             </Card>
 
             {/* 오늘의 학습계획 */}
-            <Card style={{ padding: 20 }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "var(--color-text-strong)" }}>오늘의 학습계획</h3>
+            <Card className="dashboard-panel">
+              <div className="dashboard-panel-heading">
+                <h2 className="dashboard-section-title">오늘의 학습 계획</h2>
                 <button
                   type="button"
-                  className="tongkk-hover-dim"
+                  className="dashboard-icon-action tongkk-hover-dim"
                   onClick={() => navigate(pageRoutes["학습 캘린더"])}
                   aria-label="학습 캘린더 열기"
                   title="학습 캘린더"
-                  style={{
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    width: 30, height: 30, borderRadius: 9, border: "1px solid var(--color-border-soft)",
-                    background: "var(--color-card)", color: "var(--color-text-secondary)", cursor: "pointer", padding: 0,
-                  }}
                 >
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                     <rect x="3" y="4" width="18" height="18" rx="2" />
@@ -1503,26 +1478,23 @@ export default function Dashboard() {
                 </button>
               </div>
               <section aria-labelledby="today-recommendations-heading" className="mb-5 border-b border-border-soft pb-4">
-                <h4 id="today-recommendations-heading" className="m-0 text-[13px] font-bold text-text-strong">오늘의 추천</h4>
+                <h3 id="today-recommendations-heading" className="m-0 text-sm font-bold text-text-strong">오늘의 추천</h3>
                 {stepView && <p className="m-0 mt-1.5 text-xs leading-5 text-muted">{startHint}</p>}
                 <LearningRecommendations key={user?.id || 'guest'} items={recommendations} />
                 <div className="today-review-actions">
-                  <Link
-                    to={`${pageRoutes["오답 노트"]}?tab=wrong`}
-                    className="dashboard-action"
-                  >오답 다시 풀기</Link>
+                  <Link to={learningTargetUrl({ kind: "wrong" })} className="workflow-button">{planActionLabels.review_wrong}</Link>
                   <button
                     type="button"
                     onClick={() => void handleReviewMaterials()}
                     disabled={reviewNavigating}
                     aria-busy={reviewNavigating}
                     title={reviewCourse ? `${reviewCourse} 자료 복습하기` : "강의를 추가하고 자료 복습 시작하기"}
-                    className="dashboard-action"
+                    className="workflow-button"
                   >{reviewNavigating ? "불러오는 중…" : "자료 복습하기"}</button>
                 </div>
               </section>
               <div className="mb-3 flex items-center justify-between gap-2">
-                <h4 className="m-0 text-[13px] font-bold text-text-strong">오늘 할 일</h4>
+                <h3 className="m-0 text-sm font-bold text-text-strong">오늘 할 일</h3>
                 {todayPlanEntries.length > 0 && (
                   <span className="text-xs text-muted">{todayPlanEntries.filter(({ plan }) => plan.done).length}/{todayPlanEntries.length} 완료</span>
                 )}
@@ -1549,45 +1521,31 @@ export default function Dashboard() {
                   D-day와 미완료 계획으로 오늘 할 일을 생성합니다.
                 </p>
               )}
-              <div style={{ display: "flex", gap: 8, marginBottom: showStudyPlanOptions ? 8 : 14 }}>
-                <div style={{ display: "flex", gap: 4, minWidth: 0, flex: 1 }}>
+              <div className="dashboard-plan-actions">
+                <div>
                   <button
                     type="button"
+                    className="workflow-button"
                     onClick={() => openPlanSourcePicker(plans.length ? "reroll" : "balanced")}
                     disabled={!canGenerateStudyPlan || studyPlanLoading}
-                    style={{
-                      flex: 1, minWidth: 0, padding: "8px 10px", borderRadius: 8,
-                      border: `1px solid ${!canGenerateStudyPlan || studyPlanLoading ? "var(--color-border-soft)" : CYAN}`,
-                      background: "var(--color-card)",
-                      color: !canGenerateStudyPlan || studyPlanLoading ? "var(--color-muted)" : "var(--color-cyan-deep)",
-                      cursor: !canGenerateStudyPlan || studyPlanLoading ? "default" : "pointer",
-                      fontSize: 13, fontWeight: 800,
-                    }}
                   >
-                    {studyPlanLoading ? "생성 중..." : "AI가 짜기"}
+                    {studyPlanLoading ? "생성 중…" : "AI가 짜기"}
                   </button>
                   <button
                     type="button"
+                    className="workflow-button"
                     onClick={() => setShowStudyPlanOptions(prev => !prev)}
-                    aria-label="AI 계획 옵션 열기"
+                    aria-label={showStudyPlanOptions ? "AI 계획 옵션 닫기" : "AI 계획 옵션 열기"}
+                    aria-expanded={showStudyPlanOptions}
                     title="AI 계획 옵션"
-                    style={{
-                      width: 30, flexShrink: 0, borderRadius: 8,
-                      border: "1px solid color-mix(in srgb, var(--color-cyan) 20%, transparent)", background: "var(--color-card)",
-                      color: "var(--color-cyan-deep)", cursor: "pointer", fontSize: 13, fontWeight: 800, padding: 0,
-                    }}
                   >
                     {showStudyPlanOptions ? "⌃" : "⌄"}
                   </button>
                 </div>
                 <button
                   type="button"
+                  className="workflow-button"
                   onClick={() => { if (!requireAuth("학습 계획을 추가하려면 로그인이 필요해요")) return; setShowAddPlan(true); }}
-                  style={{
-                    flex: 1, padding: "8px 10px", borderRadius: 8,
-                    border: `1px solid ${CYAN}`, background: "var(--color-card)",
-                    color: "var(--color-cyan-deep)", cursor: "pointer", fontSize: 13, fontWeight: 800,
-                  }}
                 >
                   직접 추가하기
                 </button>
@@ -1904,7 +1862,7 @@ export default function Dashboard() {
             </Card>
           </div>
         </div>
-      </div>
+      </main>
       <LegalLinks style={{ justifyContent: "center", padding: "8px 0 24px" }} />
     </div>
   );
