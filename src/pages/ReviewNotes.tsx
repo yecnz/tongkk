@@ -1,7 +1,6 @@
-import BrandLogo from "../components/BrandLogo";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { pageRoutes, SidebarIcon, Sidebar, Card, type PageRouteLabel, useSidebarOpen } from "../common";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { pageRoutes, Card } from "../common";
 import { useToast } from "../ToastContext";
 import { useAuth } from "../AuthContext";
 import { loadAllQuizAttemptsFromServer, type SavedQuizAttemptWithCourse } from "../services/quizAttempts";
@@ -30,12 +29,10 @@ type WrongEntry = {
   createdAt: number;
 };
 
-export default function ReviewNotes({ embedded = false }: { embedded?: boolean }) {
+export default function ReviewNotes() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { showToast } = useToast();
-  const page: PageRouteLabel = "오답 노트";
-  const [sidebar, setSidebar] = useSidebarOpen();
   const [attempts, setAttempts] = useState<SavedQuizAttemptWithCourse[]>([]);
   const [analyses, setAnalyses] = useState<Map<string, WrongAnswerAnalysis>>(new Map());
   const [loading, setLoading] = useState(true);
@@ -74,7 +71,7 @@ export default function ReviewNotes({ embedded = false }: { embedded?: boolean }
         setAttempts(rows);
         setAnalyses(analysisMap);
       })
-      .catch(err => { if (!ignore) setLoadError(err instanceof Error ? err.message : "오답 노트를 불러오지 못했습니다."); })
+      .catch(err => { if (!ignore) setLoadError(err instanceof Error ? err.message : "오답 문항을 불러오지 못했습니다."); })
       .finally(() => { if (!ignore) setLoading(false); });
     return () => { ignore = true; };
   }, [user, loadRetry]);
@@ -204,27 +201,14 @@ export default function ReviewNotes({ embedded = false }: { embedded?: boolean }
   };
 
   return (
-    <div className={`review-notes${embedded ? "" : " review-notes-page"}`}>
-      {!embedded && sidebar && <Sidebar active={page} onNav={item => navigate(pageRoutes[item])} onClose={() => setSidebar(false)} />}
-
-      {!embedded && <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--color-surface)", display: "flex", alignItems: "center", gap: 16 }}>
-        <button type="button" className="tongkk-hover-dim" onClick={() => setSidebar(!sidebar)} aria-label={sidebar ? "메뉴 닫기" : "메뉴 열기"} style={{ background: "none", border: "none", borderRadius: 8, cursor: "pointer", padding: 4 }}>
-          <SidebarIcon />
-        </button>
-        <button type="button" className="brand-home tongkk-hover-fade" onClick={() => navigate("/")}><BrandLogo /></button>
-        <span style={{ color: "var(--color-muted)", fontSize: 14 }}>/ 오답 노트</span>
-      </div>}
-
-      <section className={embedded ? "review-notes-content" : "app-container narrow review-notes-content"} aria-labelledby="wrong-notes-heading">
-        <header className="review-notes-heading">
-          <div>
-            <h2 id="wrong-notes-heading">오답 노트</h2>
-            <p>틀린 문제를 확인하고, 과목별로 다시 풀어보세요.</p>
-          </div>
-          {!loading && !loadError && wrongEntries.length > 0 && <span className="review-notes-total">{courseNames.length}과목 · 오답 {wrongEntries.length}문항</span>}
+    <section className="review-notes workflow-stack" aria-labelledby="wrong-notes-heading">
+      <Card className="workflow-surface workflow-panel workflow-stack">
+        <header className="workflow-card-heading">
+          <h2 id="wrong-notes-heading">오답 문항</h2>
+          {!loading && !loadError && wrongEntries.length > 0 && <span className="workflow-meta">{courseNames.length}과목 · 오답 {wrongEntries.length}문항</span>}
         </header>
 
-        {courseNames.length > 0 && (
+        {!loading && !loadError && courseNames.length > 0 && (
           <div className="review-course-filters" role="group" aria-label="오답 과목 필터">
             {[ALL, ...courseNames].map(name => {
               const active = filter === name;
@@ -238,26 +222,26 @@ export default function ReviewNotes({ embedded = false }: { embedded?: boolean }
         )}
 
         {loading ? (
-          <Card className="review-empty" role="status">
-            <p>오답을 불러오는 중…</p>
-          </Card>
+          <p className="workflow-muted" role="status">오답 문항을 불러오는 중…</p>
         ) : loadError ? (
-          <Card className="review-empty">
+          <div className="workflow-empty">
             <p role="alert">{loadError}</p>
             <button type="button" className="workflow-button" onClick={() => setLoadRetry(value => value + 1)}>다시 불러오기</button>
-          </Card>
+          </div>
         ) : wrongEntries.length === 0 ? (
-          <Card className="review-empty">
-            <h3>아직 기록된 오답이 없어요</h3>
-            <p>퀴즈를 풀고 채점하면 틀린 문제가 여기에 모입니다.</p>
-          </Card>
+          <div className="workflow-empty">
+            <h3>{attempts.length ? '틀린 문항이 없어요' : '아직 풀어 본 퀴즈가 없어요'}</h3>
+            <p className="workflow-muted">퀴즈를 채점하면 틀린 문항이 여기에 모여요.</p>
+            <Link className="workflow-button workflow-primary" to="/">강의에서 퀴즈 선택하기</Link>
+          </div>
         ) : visibleCourses.length === 0 ? (
-          <Card className="review-empty">
-            <p>선택한 과목에 기록된 오답이 없습니다.</p>
+          <div className="workflow-empty">
+            <p className="workflow-muted">선택한 과목에 기록된 오답이 없습니다.</p>
             <button type="button" className="workflow-button" onClick={() => setFilter(ALL)}>전체 오답 보기</button>
-          </Card>
-        ) : (
-          visibleCourses.map(courseName => {
+          </div>
+        ) : null}
+      </Card>
+      {!loading && !loadError && visibleCourses.map(courseName => {
             const entries = entriesByCourse.get(courseName) || [];
             const analysis = analyses.get(courseName);
             return (
@@ -270,7 +254,7 @@ export default function ReviewNotes({ embedded = false }: { embedded?: boolean }
                   <div className="review-course-actions">
                     <button
                       type="button"
-                      className="workflow-button workflow-primary"
+                      className={visibleCourses.length === 1 ? "workflow-button workflow-primary" : "workflow-button"}
                       onClick={() => handleRetry(courseName)}
                       disabled={retryingCourse !== null}
                       aria-busy={retryingCourse === courseName}
@@ -348,9 +332,7 @@ export default function ReviewNotes({ embedded = false }: { embedded?: boolean }
                 </div>
               </section>
             );
-          })
-        )}
-      </section>
-    </div>
+      })}
+    </section>
   );
 }

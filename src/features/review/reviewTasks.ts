@@ -9,5 +9,5 @@ export function reviewTasks(reviews: ReviewCard[], flashcards: Flashcard[]): Rev
 }
 export function reviewTaskUrl(task: ReviewTask) {
   return task.kind === 'explanation' ? `/learn/review/${encodeURIComponent(task.card.id)}`
-    : `/flashcards?card=${encodeURIComponent(task.card.id)}`;
+    : `/flashcards?card=${encodeURIComponent(task.card.id)}&from=today`;
 }

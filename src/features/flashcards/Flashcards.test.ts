@@ -26,6 +26,23 @@ async function click(label: string) {
   expect(button, label).toBeDefined();
   await act(async () => button!.click());
 }
+it('offers creation on first use without sending the learner back to an unrelated page', async () => {
+  mocks.load.mockResolvedValue([]);
+  await render();
+  expect(container.querySelector('a[href="/review?tab=today"]')).toBeNull();
+  const start = container.querySelector<HTMLButtonElement>('button.workflow-primary')!;
+  expect(start.textContent).toBe('카드 만들기');
+  await act(async () => start.click());
+  expect(container.querySelector('button[aria-pressed="true"]')?.textContent).toBe('카드 만들기');
+  expect(container.textContent).toContain('직접 카드 추가');
+});
+it('keeps the review return link available when the selected card is no longer due', async () => {
+  mocks.load.mockResolvedValue([{ ...card, due_at: '2099-01-01T00:00:00Z' }]);
+  await render('/flashcards?card=card&from=today');
+  expect(container.textContent).toContain('지금 복습할 카드를 모두 확인했어요');
+  expect(container.querySelector('a[href="/review?tab=today"]')).not.toBeNull();
+  expect(container.textContent).not.toContain('첫 암기 카드를 만들어 보세요');
+});
 it('requires recall before showing the answer and records the selected rating', async () => {
   mocks.rate.mockResolvedValue({ ...card, revision: 1, due_at: '2099-01-01T00:00:00Z' });
   await render(); expect(container.textContent).not.toContain('숨겨진 정답');
@@ -48,7 +65,7 @@ it('requires recall before showing the answer and records the selected rating', 
 
 it('starts the card selected from the unified review list and keeps the answer hidden', async () => {
   mocks.load.mockResolvedValue([card, { ...card, id: 'selected', front: '선택한 암기 질문', back: '선택한 카드 정답' }]);
-  await render('/flashcards?card=selected');
+  await render('/flashcards?card=selected&from=today');
   const study = container.querySelector('[aria-label="질문 카드"]')!;
   expect(study.textContent).toContain('선택한 암기 질문');
   expect(study.textContent).not.toContain('인출 질문');

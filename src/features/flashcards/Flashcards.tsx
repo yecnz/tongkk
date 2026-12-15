@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../AuthContext';
+import { Card } from '../../common';
 import CustomSelect from '../../components/CustomSelect';
 import { fetchCourses, type CourseRecord } from '../../services/courses';
 import { loadCourseMaterialsFromServer, type CourseMaterial } from '../../services/materials';
@@ -26,6 +27,7 @@ function isWorkspaceDraft(value: unknown): value is WorkspaceDraft {
 function Workspace({ userId }: { userId: string }) {
   const [query] = useSearchParams();
   const requestedCard = query.get('card');
+  const fromToday = query.get('from') === 'today';
   const recovery = useLearningDraft(userId, 'flashcards', isWorkspaceDraft);
   const persistDraft = recovery.persist;
   const [courses, setCourses] = useState<CourseRecord[]>([]);
@@ -41,6 +43,7 @@ function Workspace({ userId }: { userId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [materialError, setMaterialError] = useState('');
   const [notice, setNotice] = useState(recovery.initial?.drafts.length ? '이 브라우저에 보관한 카드 초안을 불러왔어요. 내용을 확인하고 저장해 주세요.' : '');
   const [retry, setRetry] = useState(0);
   const [materialLoading, setMaterialLoading] = useState(false);
@@ -80,13 +83,13 @@ function Workspace({ userId }: { userId: string }) {
   }, [retry]);
   useEffect(() => {
     let cancelled = false;
-    setMaterials([]);
+    setMaterials([]); setMaterialError('');
     if (materialCourse.current !== courseId) { setMaterialId(''); setDrafts([]); materialCourse.current = courseId; }
     if (!course) { setMaterialLoading(false); return; }
     setMaterialLoading(true);
     loadCourseMaterialsFromServer(course.name, { includeMarkdown: true }).then(rows => {
       if (!cancelled) setMaterials(rows);
-    }).catch(e => { if (!cancelled) setLoadError(e.message); }).finally(() => { if (!cancelled) setMaterialLoading(false); });
+    }).catch(e => { if (!cancelled) setMaterialError(e.message); }).finally(() => { if (!cancelled) setMaterialLoading(false); });
     return () => { cancelled = true; };
   }, [course, courseId]);
 
@@ -119,20 +122,31 @@ function Workspace({ userId }: { userId: string }) {
   function source(card: Flashcard) {
     return card.material_id && card.source_page ? <footer className="flashcard-source" aria-label="카드 출처"><span>출처</span><SourceLink courseName={courseName(card.course_id)} materialId={card.material_id} page={card.source_page}>원문 p.{card.source_page} →</SourceLink></footer> : null;
   }
-  return <div className="workflow-surface workflow-stack flashcards-workspace">
-    <div className="workflow-page-heading"><h1>암기 카드</h1><p className="workflow-muted">짧게 떠올리고, 기억한 정도에 맞춰 다시 만나세요.</p></div>
-    <nav className="workflow-tabs" aria-label="암기 카드 보기">{([['review', `오늘 복습 ${queue.length}`], ['create', '카드 만들기'], ['library', `내 카드 ${cards.length}`]] as const).map(([value, label]) =>
+  const emptyCards = <Card className="workflow-panel">
+    <div className="workflow-empty">
+      <h2>{cards.length ? '지금 복습할 카드를 모두 확인했어요' : mode === 'library' ? '아직 저장한 카드가 없어요' : '첫 암기 카드를 만들어 보세요'}</h2>
+      <p className="workflow-muted">{cards.length ? '내 카드에서 다음 복습 날짜를 확인할 수 있어요.' : '강의자료로 카드를 만들거나 오답 문항을 가져올 수 있어요.'}</p>
+      <div className="workflow-actions">
+        <button type="button" className="workflow-button workflow-primary" onClick={() => setMode('create')}>카드 만들기</button>
+        <LearningLink className="workflow-link" to="/review?tab=wrong">오답 문항에서 가져오기</LearningLink>
+      </div>
+    </div>
+  </Card>;
+  const showCounts = !loading && !loadError;
+  return <div className="workflow-surface flashcards-workspace">
+    <div className="workflow-page-heading"><h1>암기 카드</h1><p className="workflow-muted">하루 5분, 배운 내용을 오래 기억해요.</p></div>
+    <nav className="workflow-tabs" aria-label="암기 카드 보기">{([['review', showCounts ? `오늘 복습 ${queue.length}` : '오늘 복습'], ['create', '카드 만들기'], ['library', showCounts ? `내 카드 ${cards.length}` : '내 카드']] as const).map(([value, label]) =>
       <button type="button" key={value} disabled={busy || !!pendingRating} aria-pressed={mode === value} onClick={() => { setMode(value); setError(''); setNotice(''); }}>{label}</button>)}</nav>
-    {loadError && <div className="learning-notice learning-error" role="alert">{loadError} <button type="button" disabled={busy} onClick={() => { if (discardDrafts()) setRetry(value => value + 1); }}>다시 불러오기</button></div>}
+    <div className="workflow-stack">
+    {fromToday && <LearningLink className="workflow-link" to="/review?tab=today">오늘 복습으로 돌아가기</LearningLink>}
+    {(loadError || (materialError && mode === 'create')) && <div className="learning-notice learning-error" role="alert">{loadError || materialError} <button type="button" disabled={busy} onClick={() => { if (discardDrafts()) setRetry(value => value + 1); }}>다시 불러오기</button></div>}
     {error && <div className="learning-notice learning-error" role="alert">{error}</div>}
     {recovery.error && <p className="learning-notice learning-error" role="alert">{recovery.error}</p>}
     {notice && <p role="status" className="learning-notice">{notice}</p>}
-    {loading ? <p role="status">카드를 불러오는 중…</p> : mode === 'review' ? <>
-      {!current ? <div className="workflow-panel workflow-stack"><h2>{cards.length ? '지금 복습할 카드를 모두 확인했어요' : '첫 암기 카드를 만들어 보세요'}</h2><p>자료에서 카드를 만들거나 오답 문항에서 가져올 수 있어요.</p>
-        <div className="flashcard-actions"><LearningLink className="workflow-button workflow-primary" to="/review?tab=today">오늘 복습으로 돌아가기</LearningLink><button type="button" onClick={() => setMode('create')}>카드 만들기</button><LearningLink to="/review?tab=wrong">오답에서 가져오기</LearningLink></div></div>
+    {loading ? <Card className="workflow-panel workflow-muted" role="status">카드를 불러오는 중…</Card> : loadError ? null : mode === 'review' ? <>
+      {!current ? emptyCards
         : <section className="flashcard-review workflow-stack" aria-label="복습 카드">
           <header className="flashcard-review-meta"><span>{courseName(current.course_id)}</span><span>남은 카드 {queue.length}개</span></header>
-          <LearningLink className="workflow-button" to="/review?tab=today">오늘 복습으로 돌아가기</LearningLink>
           <article className="flashcard-study-card" data-side={revealed ? 'answer' : 'question'} aria-label={revealed ? '답 카드' : '질문 카드'}>
             <div className="flashcard-face"><p className="flashcard-label">질문</p><Markdown text={current.front} /></div>
             {revealed ? <div className="flashcard-answer" ref={answerRef} tabIndex={-1} role="region" aria-label="답"><p className="flashcard-label">답</p><Markdown text={current.back} /></div>
@@ -149,29 +163,30 @@ function Workspace({ userId }: { userId: string }) {
           </>}
         </section>}
     </> : mode === 'create' ? <>
-      {!courses.length ? <p><Link to="/">대시보드</Link>에서 과목을 먼저 추가해주세요.</p> : <>
-        <div className="workflow-panel workflow-stack"><label className="workflow-field">과목<CustomSelect value={courseId} disabled={busy} onChange={value => { if (discardDrafts()) setCourseId(value); }} options={courses.map(item => ({ value: item.id, label: item.name }))} aria-label="과목" /></label>
+      {!courses.length ? <Card className="workflow-panel workflow-empty"><h2>먼저 강의를 추가해 주세요</h2><LearningLink className="workflow-button workflow-primary" to="/">대시보드로 이동</LearningLink></Card> : <>
+        <Card className="workflow-panel workflow-stack"><label className="workflow-field">과목<CustomSelect value={courseId} disabled={busy} onChange={value => { if (discardDrafts()) setCourseId(value); }} options={courses.map(item => ({ value: item.id, label: item.name }))} aria-label="과목" /></label>
           <label className="workflow-field">학습자료<CustomSelect value={materialId} disabled={busy || materialLoading} onChange={value => { if (discardDrafts()) { setMaterialId(value); setDrafts([]); } }} options={[{ value: '', label: '직접 입력' }, ...materials.map(item => ({ value: item.id, label: item.name }))]} aria-label="학습자료" /></label>
           {materialLoading && <p role="status">자료를 불러오는 중…</p>}
-          {material && <><button type="button" className="workflow-primary" disabled={busy || material.markdown.trim().length < 20} onClick={() => { if (discardDrafts()) void action(async () => { const result = await generateFlashcards(material.markdown); setDrafts(result.cards.map(item => ({ ...item, key: crypto.randomUUID(), saved: false }))); }); }}>{busy ? '처리 중…' : '자료에서 카드 초안 만들기'}</button>
+          {material && <><button type="button" className={drafts.length ? 'workflow-button' : 'workflow-button workflow-primary'} disabled={busy || material.markdown.trim().length < 20} onClick={() => { if (discardDrafts()) void action(async () => { const result = await generateFlashcards(material.markdown); setDrafts(result.cards.map(item => ({ ...item, key: crypto.randomUUID(), saved: false }))); }); }}>{busy ? '처리 중…' : '자료에서 카드 초안 만들기'}</button>
             {material.markdown.length > 60000 && <p className="workflow-muted">긴 자료는 앞부분 60,000자에서 카드를 만듭니다.</p>}</>}
-          <button type="button" disabled={busy} onClick={() => setDrafts(previous => [...previous, { key: crypto.randomUUID(), front: '', back: '', source_page: null, saved: false }])}>직접 카드 추가</button></div>
+          <button type="button" className={material || drafts.length ? 'workflow-button' : 'workflow-button workflow-primary'} disabled={busy} onClick={() => setDrafts(previous => [...previous, { key: crypto.randomUUID(), front: '', back: '', source_page: null, saved: false }])}>직접 카드 추가</button></Card>
         {drafts.length > 0 && <p>질문과 답을 확인하고 내 말로 수정한 뒤 저장하세요. 저장 전 초안은 이 브라우저에 보관됩니다.</p>}
         {drafts.map((draft, index) => <section key={draft.key} className="workflow-panel workflow-stack flashcard-draft" aria-label={`카드 초안 ${index + 1}`}>
           <header className="flashcard-draft-heading"><h2>카드 {index + 1}</h2><span className="workflow-meta">{draft.saved ? '저장됨' : '초안'}</span></header>
           <label className="workflow-field flashcard-draft-question"><span className="flashcard-label">질문</span><textarea maxLength={2000} rows={3} value={draft.front} disabled={busy || draft.saved || draft.submitted} onChange={e => setDrafts(previous => previous.map(item => item.key === draft.key ? { ...item, front: e.target.value } : item))} /></label>
           <label className="workflow-field flashcard-draft-answer"><span className="flashcard-label">답</span><textarea maxLength={8000} rows={4} value={draft.back} disabled={busy || draft.saved || draft.submitted} onChange={e => setDrafts(previous => previous.map(item => item.key === draft.key ? { ...item, back: e.target.value } : item))} /></label>
           {draft.submitted && !draft.saved && !busy && <p className="workflow-muted">저장 여부를 확인하지 못했어요. 같은 내용으로 다시 확인하면 중복 없이 저장 결과를 확인할 수 있어요.</p>}
-          <div className="flashcard-actions"><button type="button" className="workflow-primary" disabled={busy || draft.saved || !draft.front.trim() || !draft.back.trim()} onClick={() => save(draft)}>{draft.saved ? '저장됨' : draft.submitted ? '저장 다시 확인' : '카드 저장'}</button>
+          <div className="workflow-actions"><button type="button" className="workflow-primary" disabled={busy || draft.saved || !draft.front.trim() || !draft.back.trim()} onClick={() => save(draft)}>{draft.saved ? '저장됨' : draft.submitted ? '저장 다시 확인' : '카드 저장'}</button>
             {!draft.saved && <button type="button" disabled={busy} onClick={() => setDrafts(previous => previous.filter(item => item.key !== draft.key))}>초안 제외</button>}</div></section>)}
       </>}
-    </> : <>{!cards.length && <p>아직 저장한 카드가 없어요.</p>}
+    </> : <>{!cards.length && emptyCards}
       {cards.map(card => <article key={card.id} className="workflow-panel workflow-stack flashcard-library-card"><p className="workflow-meta">{courseName(card.course_id)} · 다음 복습 {new Date(card.due_at).toLocaleDateString('ko-KR')} · {card.reviews}회 복습</p>
         <div className="flashcard-library-question"><p className="flashcard-label">질문</p><Markdown text={card.front} /></div>
         <div className="flashcard-library-answer"><p className="flashcard-label">답</p><Markdown text={card.back} /></div>
-        {removeId === card.id ? <div className="flashcard-actions"><span>카드와 복습 기록을 삭제할까요?</span><button type="button" disabled={busy} onClick={() => { void action(async () => { await deleteFlashcard(card.id); setCards(previous => previous.filter(item => item.id !== card.id)); setRemoveId(null); }); }}>삭제 확인</button><button type="button" disabled={busy} onClick={() => setRemoveId(null)}>취소</button></div>
+        {removeId === card.id ? <div className="workflow-actions"><span>카드와 복습 기록을 삭제할까요?</span><button type="button" disabled={busy} onClick={() => setRemoveId(null)}>취소</button><button type="button" className="workflow-danger" disabled={busy} onClick={() => { void action(async () => { await deleteFlashcard(card.id); setCards(previous => previous.filter(item => item.id !== card.id)); setRemoveId(null); }); }}>삭제 확인</button></div>
           : <button type="button" disabled={busy} className="flashcard-delete" onClick={() => setRemoveId(card.id)}>카드 삭제</button>}{source(card)}</article>)}
       {cards.length === 1000 && <p>복습이 빠른 순서로 최대 1,000개를 표시합니다.</p>}</>}
+    </div>
   </div>;
 }
 export default function Flashcards() {

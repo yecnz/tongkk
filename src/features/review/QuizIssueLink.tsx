@@ -16,7 +16,7 @@ export default function QuizIssueLink({ attemptId, questionIndex }: { attemptId:
     } catch (e) { setError(e instanceof Error ? e.message : '연결하지 못했어요.'); }
     finally { setBusy(false); }
   }
-  if (issue) return <Link to={`/review?tab=issues&issueId=${issue}`}>연결한 학습 이슈 보기 →</Link>;
+  if (issue) return <Link className="workflow-link" to={`/review?tab=issues&issueId=${issue}`}>연결한 학습 이슈 보기 →</Link>;
   return <div>{concepts && (concepts.length ? <label>관련 개념 <CustomSelect value={selected} onChange={setSelected} aria-label="관련 개념"
     options={[{ value: '', label: '선택해 주세요' }, ...concepts.map(c => ({ value: c.id, label: c.title }))]} /></label>
     : <p>설명 학습을 완료한 뒤 개념을 연결해 주세요.</p>)}

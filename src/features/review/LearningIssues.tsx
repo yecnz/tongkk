@@ -42,7 +42,7 @@ function Issue({ id }: { id: string }) {
   useLearningScope(data ? { courseId: data.concept.course_id, materialId: data.concept.material_id, title: data.concept.title } : null);
   return <Card className="workflow-panel workflow-stack learning-issue-detail">
     {error && <p role="alert">{error} <button type="button" onClick={() => { setError(''); setPending(null); setRetry(n => n + 1); }}>새로 불러오기</button></p>}
-    {!data ? <p role="status">이슈를 불러오는 중…</p> : <>
+    {!data ? !error && <p className="workflow-muted" role="status">학습 이슈를 불러오는 중…</p> : <>
       <div className="workflow-card-heading"><h2>{data.concept.title}</h2><span className="workflow-badge" data-state={data.issue.status}>{issueLabels[data.issue.status]}</span></div>
       <div className="learning-issue-status">
         <div className="learning-issue-section-heading"><h3>상태 표시</h3><p className="workflow-meta">직접 확인한 표시는 AI 평가 결과와 구분해요.</p></div>
@@ -88,6 +88,7 @@ export default function LearningIssues() {
   const [error, setError] = useState('');
   const id = params.get('issueId');
   useEffect(() => {
+    if (id) return;
     const controller = new AbortController(); setLoading(true); setError('');
     workflowRequest<{ issues: LearningIssue[]; total: number }>(`/learning-issues?offset=${page * 30}`, 'GET', undefined, controller.signal)
       .then(value => { setItems(value.issues); setTotal(value.total); })
@@ -95,14 +96,26 @@ export default function LearningIssues() {
     return () => controller.abort();
   }, [page, retry, id]);
   if (id) return <div className="workflow-surface workflow-stack"><button className="workflow-button" type="button" onClick={() => setParams({ tab: 'issues' })}>← 이슈 목록</button><Issue key={id} id={id} /></div>;
-  return <div className="workflow-surface workflow-stack">
+  return <Card className="workflow-surface workflow-stack workflow-panel">
+    <div className="workflow-card-heading">
+      <h2>학습 이슈</h2>
+      {!loading && !error && total > 0 && <span className="workflow-meta">전체 {total}개</span>}
+    </div>
     {error ? <p role="alert">{error} <button type="button" onClick={() => setRetry(n => n + 1)}>다시 불러오기</button></p>
-      : loading ? <p role="status">이슈를 불러오는 중…</p> : <>
-        <p className="workflow-muted">학습 이슈 {total}개</p>
-        {!items.length && <p>보완할 개념이 없습니다.</p>}
-        {items.map(item => <Card key={item.id} className="workflow-panel workflow-stack"><div className="workflow-card-heading"><h3>{item.title}</h3><span className="workflow-badge" data-state={item.status}>{issueLabels[item.status]}</span></div>
-          <button className="workflow-button" type="button" onClick={() => setParams({ tab: 'issues', issueId: item.id })}>근거·보완 기록 보기 →</button></Card>)}
-        <div className="workflow-actions"><button type="button" disabled={page === 0} onClick={() => setPage(p => p - 1)}>이전</button><button type="button" disabled={(page + 1) * 30 >= total} onClick={() => setPage(p => p + 1)}>다음</button></div>
+      : loading ? <p className="workflow-muted" role="status">학습 이슈를 불러오는 중…</p> : <>
+        {!total && <div className="workflow-empty">
+          <h3>지금 보완할 개념이 없어요</h3>
+          <p className="workflow-muted">학습 중 다시 확인할 개념이 생기면 여기에 모여요.</p>
+          <Link className="workflow-button workflow-primary" to="/learn">학습 시작하기</Link>
+        </div>}
+        {items.map(item => <article key={item.id} className="workflow-item">
+          <div className="workflow-card-heading"><h3>{item.title}</h3><span className="workflow-badge" data-state={item.status}>{issueLabels[item.status]}</span></div>
+          <button className="workflow-button" type="button" onClick={() => setParams({ tab: 'issues', issueId: item.id })}>근거·보완 기록 보기</button>
+        </article>)}
+        {(page > 0 || total > 30) && <div className="workflow-actions">
+          <button type="button" disabled={page === 0} onClick={() => setPage(p => p - 1)}>이전</button>
+          <button type="button" disabled={(page + 1) * 30 >= total} onClick={() => setPage(p => p + 1)}>다음</button>
+        </div>}
       </>}
-  </div>;
+  </Card>;
 }

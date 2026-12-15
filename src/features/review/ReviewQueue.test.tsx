@@ -23,14 +23,27 @@ it('combines due explanation and memorization tasks in order without revealing c
   await act(async () => root.render(<MemoryRouter><ReviewQueue includeFlashcards /></MemoryRouter>));
   expect(container.textContent).toContain('설명 복습 1개 · 암기 카드 1개');
   expect(container.textContent).not.toContain(card.back);
-  const links = [...container.querySelectorAll<HTMLAnchorElement>('a.workflow-primary')];
-  expect(links.map(link => link.getAttribute('href'))).toEqual(['/flashcards?card=memorize', '/learn/review/explain']);
+  const links = [...container.querySelectorAll<HTMLAnchorElement>('article a.workflow-button')];
+  expect(links.map(link => link.getAttribute('href'))).toEqual(['/flashcards?card=memorize&from=today', '/learn/review/explain']);
+  expect(container.querySelectorAll('a.workflow-primary')).toHaveLength(1);
+  expect(container.querySelector('a.workflow-primary')).toBe(links[0]);
+});
+it('distinguishes an empty review queue from failed requests', async () => {
+  mocks.reviews.mockResolvedValue({ cards: [] });
+  mocks.flashcards.mockRejectedValueOnce(new Error('연결 실패')).mockResolvedValue([]);
+  await act(async () => root.render(<MemoryRouter><ReviewQueue includeFlashcards /></MemoryRouter>));
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  expect(container.textContent).not.toContain('지금 복습할 내용이 없어요');
+  await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === '다시 불러오기')!.click());
+  expect(container.textContent).toContain('지금 복습할 내용이 없어요');
+  expect(container.querySelector('a.workflow-primary')?.getAttribute('href')).toBe('/learn');
+  expect(container.querySelector('a[href="/flashcards?from=today"]')).not.toBeNull();
 });
 it('keeps flashcards usable when explanation review loading fails and retries both lists', async () => {
   mocks.reviews.mockRejectedValueOnce(new Error('설명 목록 연결 실패'));
   await act(async () => root.render(<MemoryRouter><ReviewQueue includeFlashcards /></MemoryRouter>));
   expect(container.textContent).toContain('설명 목록 연결 실패');
-  expect(container.querySelector('a[href="/flashcards?card=memorize"]')).not.toBeNull();
+  expect(container.querySelector('article a.workflow-primary')?.getAttribute('href')).toBe('/flashcards?card=memorize&from=today');
   await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === '다시 불러오기')!.click());
   expect(container.textContent).toContain('설명할 개념');
   expect(container.textContent).not.toContain('설명 목록 연결 실패');
@@ -38,7 +51,7 @@ it('keeps flashcards usable when explanation review loading fails and retries bo
 it('offers the next eligible task after completion and always links back to today’s reviews', async () => {
   mocks.reviews.mockResolvedValue({ cards: [explanation, { ...explanation, id: 'stale', source_changed: true }] });
   await act(async () => root.render(<ReviewNextStep reviewId="explain" />));
-  expect(container.querySelector('a.primary')?.getAttribute('href')).toBe('/flashcards?card=memorize');
+  expect(container.querySelector('a.primary')?.getAttribute('href')).toBe('/flashcards?card=memorize&from=today');
   expect(container.textContent).toContain('다음 암기 카드');
   expect(container.querySelector('a[href="/review?tab=today"]')).not.toBeNull();
 });
