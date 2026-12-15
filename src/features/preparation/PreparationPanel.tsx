@@ -154,7 +154,7 @@ function PreparationContent({ owner, course, materialId, onApplied }: { owner: s
     {open && <><p className="workflow-muted">기본 요약 1개 · 객관식 퀴즈 5문항 · 설명 학습 최대 2개 개념. 선택한 종류의 초안을 만든 뒤 확인하고 저장해 주세요. 새 생성에는 AI 사용량이 추가됩니다.</p>
       <PreparationOptions value={kinds} disabled={locked} onChange={setKinds} />
       <PageRangeField value={pages} onChange={setPages} maxLength={1000} disabled={locked || !scopes || !pageNumbers.length}
-        hint={pageNumbers.length ? `자료에 있는 페이지: ${formatLearningNumbers(pageNumbers)} · 비워 두면 전체 범위를 준비해요.` : scopes ? '페이지 정보가 없는 자료는 전체로 준비해요.' : scopeError ? '자료 범위를 먼저 확인해 주세요.' : '자료 범위를 확인하고 있어요.'}
+        hint={pageNumbers.length ? `자료에 있는 페이지: ${formatLearningNumbers(pageNumbers)}` : scopes ? '페이지 정보가 없는 자료는 전체로 준비해요.' : scopeError ? '자료 범위를 먼저 확인해 주세요.' : '자료 범위를 확인하고 있어요.'}
         error={selection?.error && selection.error + (!pageNumbers.length ? ' 긴 텍스트는 필요한 부분을 별도 자료로 추가해 주세요.' : ' 페이지 범위를 나눠 준비할 수 있어요.')} />
       {scopes && <p className="workflow-muted">선택한 원문 {(selection?.chars || 0).toLocaleString()} / {scopes.max_chars.toLocaleString()}자</p>}
       <label className="workflow-check"><input type="checkbox" checked={regenerate} disabled={locked} onChange={e => setRegenerate(e.target.checked)} />같은 범위도 새로 생성 (기존 학습 기록은 보존)</label>
