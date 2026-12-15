@@ -22,6 +22,7 @@ import { loadSummariesFromServer, saveSummaryToServer, type SavedSummary } from 
 import type { SavedQuizSet } from "../services/quizSets";
 import { appendCourseMaterials, combineMaterialsMarkdown, deleteCourseMaterialFromServer, getFileMaterialId, loadCourseMaterialsFromServer, uploadCourseMaterialFile, MAX_ORIGINAL_FILE_BYTES, type CourseMaterial } from "../services/materials";
 import { MaterialDeleteConfirmModal } from "../components/MaterialDeleteConfirmModal";
+import { DeleteButton } from "../components/DeleteConfirmDialog";
 import { hasPageMarkers, pageRangeError } from "../utils/pageMarkers";
 import { saveResumePoint } from "../services/dashboardState";
 import { MaterialDetailView } from "./summary/MaterialDetailView";
@@ -1862,35 +1863,10 @@ export default function Summary() {
                         >
                           학습
                         </button>
-                        <button
-                          type="button"
-                          onClick={e => { e.stopPropagation(); requestDeleteMaterial(material); }}
-                          className="tongkk-icon-btn danger"
-                          aria-label={`${material.name} 삭제`}
-                          title="자료 삭제"
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            height: 26,
-                            width: 28,
-                            borderRadius: 8,
-                            border: `1px solid ${BORDER_COLOR}`,
-                            background: "var(--color-card)",
-                            color: "var(--color-muted)",
-                            cursor: "pointer",
-                            padding: 0,
-                            flexShrink: 0,
-                          }}
-                        >
-                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M4 7h16" />
-                            <path d="M10 11v6" />
-                            <path d="M14 11v6" />
-                            <path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12" />
-                            <path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" />
-                          </svg>
-                        </button>
+                        <DeleteButton label={`${material.name} 삭제`} onClick={event => {
+                          event.stopPropagation();
+                          requestDeleteMaterial(material);
+                        }} />
                       </div>
                       );
                     })}

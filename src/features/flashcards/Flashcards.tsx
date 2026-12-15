@@ -1,3 +1,4 @@
+import { DeleteConfirmDialog } from '../../components/DeleteConfirmDialog';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../AuthContext';
@@ -11,7 +12,6 @@ import LearningLink from '../learningSession/LearningLink';
 import { useLearningDraft, useLearningDraftGuard } from '../learningSession/useLearningDraft';
 import Markdown from '../learningSession/LearningMarkdown';
 import { SourceLink } from '../sources/SourceLink';
-import '../../styles/learning-workflow.css';
 import './Flashcards.css';
 
 const ratings: [FlashcardRating, string][] = [['again', '다시'], ['hard', '어려움'], ['good', '알겠음'], ['easy', '쉬움']];
@@ -140,7 +140,7 @@ function Workspace({ userId }: { userId: string }) {
     <div className="workflow-stack">
     {fromToday && <LearningLink className="workflow-link" to="/review?tab=today">오늘 복습으로 돌아가기</LearningLink>}
     {(loadError || (materialError && mode === 'create')) && <div className="learning-notice learning-error" role="alert">{loadError || materialError} <button type="button" disabled={busy} onClick={() => { if (discardDrafts()) setRetry(value => value + 1); }}>다시 불러오기</button></div>}
-    {error && <div className="learning-notice learning-error" role="alert">{error}</div>}
+    {!removeId && error && <div className="learning-notice learning-error" role="alert">{error}</div>}
     {recovery.error && <p className="learning-notice learning-error" role="alert">{recovery.error}</p>}
     {notice && <p role="status" className="learning-notice">{notice}</p>}
     {loading ? <Card className="workflow-panel workflow-muted" role="status">카드를 불러오는 중…</Card> : loadError ? null : mode === 'review' ? <>
@@ -183,8 +183,17 @@ function Workspace({ userId }: { userId: string }) {
       {cards.map(card => <article key={card.id} className="workflow-panel workflow-stack flashcard-library-card"><p className="workflow-meta">{courseName(card.course_id)} · 다음 복습 {new Date(card.due_at).toLocaleDateString('ko-KR')} · {card.reviews}회 복습</p>
         <div className="flashcard-library-question"><p className="flashcard-label">질문</p><Markdown text={card.front} /></div>
         <div className="flashcard-library-answer"><p className="flashcard-label">답</p><Markdown text={card.back} /></div>
-        {removeId === card.id ? <div className="workflow-actions"><span>카드와 복습 기록을 삭제할까요?</span><button type="button" disabled={busy} onClick={() => setRemoveId(null)}>취소</button><button type="button" className="workflow-danger" disabled={busy} onClick={() => { void action(async () => { await deleteFlashcard(card.id); setCards(previous => previous.filter(item => item.id !== card.id)); setRemoveId(null); }); }}>삭제 확인</button></div>
-          : <button type="button" disabled={busy} className="flashcard-delete" onClick={() => setRemoveId(card.id)}>카드 삭제</button>}{source(card)}</article>)}
+        <button type="button" disabled={busy} className="flashcard-delete" onClick={() => { setError(''); setRemoveId(card.id); }}>카드 삭제</button>
+        {removeId === card.id && <DeleteConfirmDialog title="암기 카드를 삭제할까요?" busy={busy} error={error}
+          onCancel={() => { setError(''); setRemoveId(null); }}
+          onConfirm={() => { void action(async () => {
+            await deleteFlashcard(card.id);
+            setCards(previous => previous.filter(item => item.id !== card.id));
+            setRemoveId(null);
+          }); }}>
+          ‘{card.front}’ 카드와 복습 기록이 함께 삭제됩니다. 삭제 후에는 되돌릴 수 없습니다.
+        </DeleteConfirmDialog>}
+        {source(card)}</article>)}
       {cards.length === 1000 && <p>복습이 빠른 순서로 최대 1,000개를 표시합니다.</p>}</>}
     </div>
   </div>;

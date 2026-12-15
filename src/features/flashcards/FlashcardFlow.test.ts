@@ -21,6 +21,8 @@ import SaveWrongCard from './SaveWrongCard';
 
 let root: Root, container: HTMLDivElement;
 beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
   localStorage.clear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.clearAllMocks(); state.cards = []; state.lostSave = false;
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ cards: [{ front: '프로세스란?', back: '실행 중인 프로그램', source_page: 2 }] })));
@@ -101,8 +103,11 @@ it('creates an edited AI card, reviews it, reopens the library and deletes only 
   expect(libraryCard.querySelector('.flashcard-library-answer')?.textContent).toContain('실행 중인 프로그램');
   expect(libraryCard.querySelector('details')).toBeNull();
   expect(libraryCard.lastElementChild?.getAttribute('aria-label')).toBe('카드 출처');
-  await click('카드 삭제'); await click('취소'); expect(state.cards).toHaveLength(1);
-  await click('카드 삭제'); await click('삭제 확인'); expect(state.cards).toHaveLength(0);
+  await click('카드 삭제');
+  expect(container.querySelector('dialog')?.open).toBe(true);
+  await click('취소'); expect(state.cards).toHaveLength(1);
+  expect(container.querySelector('dialog')).toBeNull();
+  await click('카드 삭제'); await click('삭제', container.querySelector('dialog')!); expect(state.cards).toHaveLength(0);
   expect(container.textContent).toContain('아직 저장한 카드가 없어요');
 });
 

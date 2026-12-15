@@ -15,6 +15,7 @@ import type { PageRouteLabel } from "../common";
 import { loadDashboardState, saveDashboardState, type ResumePoint } from "../services/dashboardState";
 import { loadCourseMaterialsFromServer, countCourseMaterialsFromServer, deleteCourseMaterialFromServer, type CourseMaterial } from "../services/materials";
 import { MaterialDeleteConfirmModal } from "../components/MaterialDeleteConfirmModal";
+import { DeleteButton, DeleteConfirmDialog } from "../components/DeleteConfirmDialog";
 import { loadSummariesFromServer, countSummariesFromServer, type SavedSummary } from "../services/summaries";
 import { loadQuizSetsFromServer, countQuizSetsFromServer, type SavedQuizSet } from "../services/quizSets";
 import { loadQuizAttemptsFromServer } from "../services/quizAttempts";
@@ -182,21 +183,9 @@ const RenameCourseModal = ({ course, courses, onClose, onRename }: RenameCourseM
 };
 
 const DeleteCourseModal = ({ course, onClose, onDelete }: DeleteCourseModalProps) => (
-  <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.3)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center" }}>
-    <Card style={{ padding: 28, width: "min(360px, 100%)" }}>
-      <h3 style={{ margin: "0 0 10px", fontSize: 17, fontWeight: 700, color: "var(--color-text-strong)" }}>강의를 삭제할까요?</h3>
-      <p style={{ margin: "0 0 20px", fontSize: 14, lineHeight: 1.6, color: "var(--color-text-secondary)" }}>
-        {course}의 저장된 강의자료, 요약, 퀴즈도 함께 삭제됩니다.
-      </p>
-      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-        <button type="button" onClick={onClose} style={{ padding: "8px 18px", borderRadius: 10, border: "1px solid var(--color-border-soft)", background: "var(--color-card)", cursor: "pointer", fontSize: 14 }}>취소</button>
-        <button type="button" onClick={() => { onDelete(course); onClose(); }} style={{
-          padding: "8px 18px", borderRadius: 10, border: "none",
-          background: "var(--color-action-neutral)", color: "var(--color-on-brand)", cursor: "pointer", fontSize: 14, fontWeight: 700
-        }}>삭제</button>
-      </div>
-    </Card>
-  </div>
+  <DeleteConfirmDialog title="강의를 삭제할까요?" onCancel={onClose} onConfirm={() => { onDelete(course); onClose(); }}>
+    ‘{course}’ 강의와 저장된 강의자료, 요약, 퀴즈가 함께 삭제됩니다. 삭제 후에는 되돌릴 수 없습니다.
+  </DeleteConfirmDialog>
 );
 
 const CourseDetailModal = ({
@@ -245,7 +234,6 @@ const CourseDetailModal = ({
     };
   }, [course]);
 
-  const emptyText = loading ? "불러오는 중..." : "아직 자료가 없습니다";
   const summaryCountFor = (materialId: string) => summaries.filter(s => s.materialIds?.includes(materialId)).length;
   const quizCountFor = (materialId: string) => quizSets.filter(q => q.materialIds?.includes(materialId)).length;
 
@@ -295,60 +283,26 @@ const CourseDetailModal = ({
         width: "min(900px, 100%)",
         maxHeight: "calc(100vh - 56px)",
         overflowY: "auto",
-        padding: 28,
+        padding: "var(--ui-panel-padding)",
       }}>
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, marginBottom: 20 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 20, overflowWrap: "anywhere" }}>
           <div>
             <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 850, color: "var(--color-text-strong)" }}>{course}</h2>
             <p style={{ margin: 0, fontSize: 13, color: "var(--color-muted)" }}>자료를 선택하거나 요약·퀴즈를 만드세요.</p>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-            {/* 자료 목록에서 바로 강의 자료를 추가(요약 생성 화면으로 이동)할 수 있게 닫기 버튼 왼쪽에 둔다(이슈 #65). */}
-            <button type="button" className="tongkk-hover-dim" onClick={onGoSummary} aria-label="강의 자료 추가" style={{
-              height: 32,
-              padding: "0 14px",
-              borderRadius: 9,
-              border: "1px solid var(--color-border-soft)",
-              background: "var(--color-card)",
-              color: "var(--color-text)",
-              cursor: "pointer",
-              fontSize: 14,
-              fontWeight: 600,
-              lineHeight: "32px",
-              whiteSpace: "nowrap",
-            }}>+ 자료 추가</button>
-            <button type="button" className="tongkk-hover-dim" onClick={onClose} aria-label="강의 상세 닫기" style={{
-              width: 32,
-              height: 32,
-              borderRadius: 9,
-              border: "none",
-              background: "var(--color-surface)",
-              color: "var(--color-muted)",
-              cursor: "pointer",
-              fontSize: 18,
-              lineHeight: "32px",
-              padding: 0,
-              flexShrink: 0,
-            }}>×</button>
+            {materials.length > 0 && <button type="button" className="workflow-button" onClick={onGoSummary} aria-label="강의 자료 추가">+ 자료 추가</button>}
+            <button type="button" className="dashboard-icon-action" onClick={onClose} aria-label="강의 상세 닫기">×</button>
           </div>
         </div>
 
-        {error && (
-          <div style={{ marginBottom: 16, padding: 12, borderRadius: 10, background: "var(--color-tint-pink)", color: "var(--color-danger)", fontSize: 13 }}>
-            {error}
-          </div>
-        )}
-
-        <div style={{ border: "1px solid var(--color-border-soft)", borderRadius: 14, background: "var(--color-card)", minHeight: 320, padding: 18 }}>
-          {materials.length === 0 ? (
-            <div style={{ minHeight: 280, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, textAlign: "center" }}>
-              <p style={{ margin: 0, fontSize: 13, color: "var(--color-muted)" }}>{emptyText}</p>
-              {!loading && (
-                <button type="button" onClick={onGoSummary} style={{
-                  padding: "11px 18px", borderRadius: 10, border: "1px solid var(--color-border-soft)", background: "var(--color-card)",
-                  color: "var(--color-text)", fontSize: 14, fontWeight: 600, cursor: "pointer",
-                }}>+ 자료 추가하기</button>
-              )}
+        <div className="course-materials">
+          {error ? <p className="workflow-field-error" role="alert">{error}</p>
+          : loading ? <p className="workflow-muted" role="status">강의자료를 불러오는 중…</p>
+          : !materials.length ? (
+            <div className="workflow-empty">
+              <h3>아직 자료가 없어요</h3>
+              <button type="button" className="workflow-button workflow-primary" onClick={onGoSummary} aria-label="강의 자료 추가">+ 자료 추가하기</button>
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
@@ -356,7 +310,6 @@ const CourseDetailModal = ({
                 const summaryCount = summaryCountFor(material.id);
                 const quizCount = quizCountFor(material.id);
                 return (
-                  // 행 전체는 상세 이동 버튼, 오른쪽 ×는 삭제 버튼. 버튼 안에 버튼을 넣을 수 없어 div로 감싼다.
                   <div
                     key={material.id}
                     style={{
@@ -368,7 +321,7 @@ const CourseDetailModal = ({
                   >
                     <button
                       type="button"
-                      className="tongkk-hover-row"
+                      className="tongkk-hover-row course-material-link"
                       onClick={() => onOpenMaterial(material, summaryCount > 0 ? "summary" : "original")}
                       style={{
                         flex: 1,
@@ -397,27 +350,7 @@ const CourseDetailModal = ({
                         <span className="tongkk-count-link" onClick={e => { e.stopPropagation(); onOpenMaterial(material, "quiz"); }} style={{ color: quizCount > 0 ? "var(--color-cyan-deep)" : "var(--color-muted)", cursor: "pointer" }}>퀴즈 {quizCount}</span>
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => requestDelete(material)}
-                      aria-label={`${material.name} 삭제`}
-                      title="삭제"
-                      style={{
-                        width: 26,
-                        height: 26,
-                        borderRadius: 8,
-                        border: `1px solid ${BORDER_COLOR}`,
-                        background: "var(--color-card)",
-                        color: "var(--color-muted)",
-                        cursor: "pointer",
-                        fontSize: 16,
-                        lineHeight: "24px",
-                        padding: 0,
-                        flexShrink: 0,
-                      }}
-                    >
-                      ×
-                    </button>
+                    <DeleteButton label={`${material.name} 삭제`} onClick={() => requestDelete(material)} />
                   </div>
                 );
               })}
@@ -425,28 +358,10 @@ const CourseDetailModal = ({
           )}
         </div>
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 20 }}>
-          <button type="button" onClick={onGoSummary} style={{
-            padding: "10px 18px",
-            borderRadius: 10,
-            border: "none",
-            background: "var(--color-tint-pink)",
-            color: "var(--color-pink-deep)",
-            fontSize: 14,
-            fontWeight: 800,
-            cursor: "pointer",
-          }}>요약 새로 생성</button>
-          <button type="button" onClick={onGoQuiz} style={{
-            padding: "10px 18px",
-            borderRadius: 10,
-            border: "none",
-            background: "var(--color-tint-cyan)",
-            color: "var(--color-cyan-deep)",
-            fontSize: 14,
-            fontWeight: 800,
-            cursor: "pointer",
-          }}>퀴즈 새로 생성</button>
-        </div>
+        {!!materials.length && <div className="workflow-actions course-material-actions">
+          <button type="button" className="workflow-button" onClick={onGoSummary}>요약 새로 생성</button>
+          <button type="button" className="workflow-button" onClick={onGoQuiz}>퀴즈 새로 생성</button>
+        </div>}
       </Card>
       {pendingDelete && (
         <MaterialDeleteConfirmModal

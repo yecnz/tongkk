@@ -1,4 +1,13 @@
 .dashboard-content { container-type: inline-size; }
+.course-materials {
+  padding: 8px 16px; border: 1px solid var(--color-border-soft); border-radius: var(--ui-radius);
+  overflow-wrap: anywhere; max-height: 52dvh; overflow: auto;
+}
+.workflow-actions.course-material-actions { justify-content: flex-end; margin-top: var(--ui-panel-gap); }
+@media (max-width: 600px) {
+  .course-material-link { flex-wrap: wrap; }
+  .course-material-actions > button { flex: 1; padding-inline: 6px; }
+}
 .dashboard-content .dash-main-grid { gap: var(--ui-panel-gap); }
 .dashboard-section-title {
   margin: 0;

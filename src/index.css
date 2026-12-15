@@ -5,7 +5,7 @@
   margin: auto;
   padding: 0;
   border: 0;
-  border-radius: 22px;
+  border-radius: var(--radius-card);
   max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 32px);
   background: var(--color-card);
@@ -13,6 +13,19 @@
   overscroll-behavior: contain;
 }
 .tongkk-dialog::backdrop { background: rgba(0, 0, 0, 0.3); }
+.delete-confirm .workflow-actions { justify-content: flex-end; }
+.delete-confirm button { min-width: 76px; }
+.delete-confirm .delete-confirm-action:not(:disabled) {
+  background: var(--color-delete); border-color: var(--color-delete); color: var(--color-on-brand);
+}
+.delete-confirm .delete-confirm-action:not(:disabled):hover { background: color-mix(in srgb, var(--color-delete), black 10%); }
+.delete-button {
+  display: inline-grid; place-items: center; flex-shrink: 0;
+  width: var(--ui-button-height); height: var(--ui-button-height); cursor: pointer;
+  color: var(--color-muted); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--ui-radius);
+}
+.delete-button.summary-delete { position: absolute; top: 6px; right: 6px; }
+.delete-button:is(:hover, :focus-visible) { color: var(--color-error); background: var(--color-tint-pink); }
 
 .dashboard-header, .page-header { padding: 16px 24px; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid var(--color-border-soft); }
 .page-menu { display: inline-flex; padding: 6px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
@@ -81,7 +94,8 @@
   --color-tint-green: light-dark(#e8e8e8, #3b3b3b);
   --color-danger: light-dark(#444444, #b8b8b8);
   /* 입력 오류만 예외로 빨강을 쓴다. 회색 오류는 안내 문구와 구분되지 않는다. */
-  --color-error: light-dark(#e53e3e, #e08585);
+  --color-error: light-dark(#bb343d, #f09999);
+  --color-delete: light-dark(#b52d37, #a42c3c);
   --color-action-neutral: light-dark(#444444, #666666);
   --color-success: light-dark(#555555, #d0d0d0);
   --color-amber-deep: light-dark(#666666, #b8b8b8);

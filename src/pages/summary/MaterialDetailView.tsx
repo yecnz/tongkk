@@ -1,3 +1,4 @@
+import { DeleteButton, DeleteConfirmDialog } from "../../components/DeleteConfirmDialog";
 import { SourceCitationContext } from "../../features/sources/citationContext";
 import PreparationPanel from "../../features/preparation/PreparationPanel";
 import { useState, useRef, useEffect, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
@@ -945,7 +946,7 @@ export const MaterialDetailView = ({
                           onClick={() => setActiveSummaryId(summary.id || "")}
                           style={{
                             width: "100%",
-                            padding: "12px 34px 12px 13px",
+                            padding: "12px 44px 12px 13px",
                             borderRadius: 10,
                             border: activeSummary?.id === summary.id ? "1px solid color-mix(in srgb, var(--color-pink) 33%, transparent)" : `1px solid ${BORDER_COLOR}`,
                             background: activeSummary?.id === summary.id ? "var(--color-tint-pink)" : "var(--color-card)",
@@ -957,29 +958,8 @@ export const MaterialDetailView = ({
                           <strong style={{ display: "block", fontSize: 13, marginBottom: 4 }}>{templateLabels[summary.template]}</strong>
                           <span style={{ display: "block", fontSize: 11, color: "var(--color-muted)" }}>{formatHubDate(summary.createdAt)}</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={e => { e.stopPropagation(); requestDelete({ kind: "summary", summary }); }}
-                          aria-label={`${templateLabels[summary.template]} 요약 삭제`}
-                          title="삭제"
-                          style={{
-                            position: "absolute",
-                            top: 8,
-                            right: 8,
-                            width: 22,
-                            height: 22,
-                            borderRadius: 6,
-                            border: `1px solid ${BORDER_COLOR}`,
-                            background: "var(--color-card)",
-                            color: "var(--color-muted)",
-                            cursor: "pointer",
-                            fontSize: 13,
-                            lineHeight: "20px",
-                            padding: 0,
-                          }}
-                        >
-                          ×
-                        </button>
+                        <DeleteButton className="summary-delete" label={`${templateLabels[summary.template]} 요약 삭제`}
+                          onClick={event => { event.stopPropagation(); requestDelete({ kind: "summary", summary }); }} />
                       </div>
                     ))}
                     <button
@@ -1104,15 +1084,8 @@ export const MaterialDetailView = ({
                           <button type="button" className="tongkk-hover-tint-cyan" onClick={e => { e.stopPropagation(); onOpenQuiz(quizSet); }} style={{ padding: "10px 14px", borderRadius: 9, border: "1px solid var(--color-border-soft)", background: "var(--color-card)", color: "var(--color-text)", fontSize: 13, fontWeight: 800, cursor: "pointer" }}>
                             {latestAttempt ? "분석 리포트" : "퀴즈 풀기"}
                           </button>
-                          <button
-                            type="button"
-                            onClick={e => { e.stopPropagation(); requestDelete({ kind: "quiz", quizSet }); }}
-                            aria-label={`${quizSet.title} 퀴즈 삭제`}
-                            title="삭제"
-                            style={{ width: 34, height: 34, borderRadius: 9, border: `1px solid ${BORDER_COLOR}`, background: "var(--color-card)", color: "var(--color-muted)", cursor: "pointer", fontSize: 16, lineHeight: "32px", padding: 0 }}
-                          >
-                            ×
-                          </button>
+                          <DeleteButton label={`${quizSet.title} 퀴즈 삭제`}
+                            onClick={event => { event.stopPropagation(); requestDelete({ kind: "quiz", quizSet }); }} />
                         </div>
                       </div>
                       {isExpanded && latestAttempt && (
@@ -1197,39 +1170,12 @@ export const MaterialDetailView = ({
         </div>
       </Card>
       {pendingDelete && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.3)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-          <Card style={{ padding: 28, width: "min(380px, 100%)" }}>
-            <h3 style={{ margin: "0 0 10px", fontSize: 17, fontWeight: 700, color: "var(--color-text-strong)" }}>
-              {pendingDelete.kind === "summary" ? "요약을 삭제할까요?" : "퀴즈를 삭제할까요?"}
-            </h3>
-            <p style={{ margin: "0 0 18px", fontSize: 14, lineHeight: 1.6, color: "var(--color-text-secondary)" }}>
-              {pendingDelete.kind === "summary"
-                ? `'${templateLabels[pendingDelete.summary.template]}' 요약과 연결된 AI 튜터 대화가 함께 삭제됩니다. 삭제 후에는 되돌릴 수 없습니다.`
-                : `'${pendingDelete.quizSet.title}' 퀴즈가 삭제됩니다. 풀이 기록은 통계에 남습니다. 삭제 후에는 되돌릴 수 없습니다.`}
-            </p>
-            {deleteError && (
-              <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--color-danger)", fontWeight: 700, lineHeight: 1.5 }}>{deleteError}</p>
-            )}
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-              <button
-                type="button"
-                onClick={closeDelete}
-                disabled={deleteBusy}
-                style={{ padding: "8px 18px", borderRadius: 10, border: "1px solid var(--color-border-soft)", background: "var(--color-card)", color: "var(--color-text)", cursor: deleteBusy ? "default" : "pointer", fontSize: 14 }}
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                onClick={confirmDelete}
-                disabled={deleteBusy}
-                style={{ padding: "8px 18px", borderRadius: 10, border: "none", background: deleteBusy ? "var(--color-muted-surface)" : "var(--color-action-neutral)", color: "var(--color-on-brand)", cursor: deleteBusy ? "default" : "pointer", fontSize: 14, fontWeight: 700 }}
-              >
-                {deleteBusy ? "삭제 중" : "삭제"}
-              </button>
-            </div>
-          </Card>
-        </div>
+        <DeleteConfirmDialog title={pendingDelete.kind === "summary" ? "요약을 삭제할까요?" : "퀴즈를 삭제할까요?"}
+          busy={deleteBusy} error={deleteError} onCancel={closeDelete} onConfirm={confirmDelete}>
+          {pendingDelete.kind === "summary"
+            ? `'${templateLabels[pendingDelete.summary.template]}' 요약과 연결된 AI 튜터 대화가 함께 삭제됩니다. 삭제 후에는 되돌릴 수 없습니다.`
+            : `'${pendingDelete.quizSet.title}' 퀴즈가 삭제됩니다. 풀이 기록은 통계에 남습니다. 삭제 후에는 되돌릴 수 없습니다.`}
+        </DeleteConfirmDialog>
       )}
     </div>
     </SourceCitationContext.Provider>

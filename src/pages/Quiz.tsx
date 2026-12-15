@@ -1456,7 +1456,7 @@ export default function Quiz() {
               <span style={{ display: "block", marginTop: 8, fontSize: 13, color: CYAN }}>{materialNotice}</span>
             )}
             {!isExtracting && extractError && (
-              <span style={{ fontSize: 13, color: "var(--color-danger)" }}>분석 실패: {extractError}</span>
+              <span className="workflow-field-error" role="alert">분석 실패: {extractError}</span>
             )}
             {conversionStatuses.map(entry => <div key={getFileMaterialId(entry.file)} style={{ marginTop: 10, padding: 12, border: '1px solid var(--color-border-soft)', borderRadius: 10 }}>
               <ConversionStatus fileName={entry.file.name} progress={entry.progress} partial={entry.partial} result={entry.result} error={entry.error}
@@ -1574,15 +1574,11 @@ export default function Quiz() {
       <div style={{ background: PAGE_BACKGROUND, minHeight: "100vh", fontFamily: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", display: "flex", alignItems: "center", justifyContent: "center" }}>
         <div style={{ textAlign: "center" }}>
           <div style={{ width: 48, height: 48, border: "3px solid var(--color-border-soft)", borderTop: `3px solid ${PINK}`, borderRadius: "50%", animation: "spin 0.8s linear infinite", margin: "0 auto 20px" }}/>
-          <p style={{ fontSize: 16, fontWeight: 600, color: "var(--color-text-strong)" }}>AI가 퀴즈를 생성하고 있습니다...</p>
+          <p role="status" style={{ fontSize: 16, fontWeight: 600, color: "var(--color-text-strong)" }}>퀴즈를 만드는 중…</p>
           <p style={{ fontSize: 13, color: "var(--color-muted)" }}>
             {selectedCourse} · {count}문제 · {difficulty} · {questionType}{sourceName ? ` · ${sourceName}` : ""}
           </p>
-          <button type="button" onClick={cancelGeneration} style={{
-            marginTop: 20, padding: "10px 28px", borderRadius: 10,
-            border: "1px solid var(--color-border-soft)", background: "var(--color-card)",
-            fontSize: 14, fontWeight: 600, cursor: "pointer", color: "var(--color-muted)"
-          }}>취소</button>
+          <button type="button" className="workflow-button" onClick={cancelGeneration} style={{ marginTop: 20 }}>취소</button>
         </div>
       </div>
     );
@@ -1590,12 +1586,12 @@ export default function Quiz() {
 
   if (view === 'finishing') {
     return <div className="app-container narrow">
-      <Card style={{ padding: 28, marginTop: 40 }}>
-        <h1 style={{ fontSize: 22 }}>{timedOut ? '시간이 종료되어 답안을 제출했어요' : '답안을 제출했어요'}</h1>
+      <Card className="workflow-surface workflow-panel workflow-stack" style={{ marginTop: 40 }}>
+        <h1>{timedOut ? '시간이 종료되어 답안을 제출했어요' : '답안을 제출했어요'}</h1>
         <p role="status">{grading ? '주관식 채점을 마친 뒤 결과를 저장합니다.' : '작성한 답안을 보관했습니다.'}</p>
-        {error && <p role="alert" style={{ color: 'var(--color-danger)' }}>{error}</p>}
-        {!grading && <button type="button" className="primary" onClick={() => setFinalizeRun(previous => previous + 1)}>채점 다시 시도</button>}
-        <p style={{ color: 'var(--color-muted)', fontSize: 13 }}>화면을 다시 열어도 이 풀이에서 이어갈 수 있어요.</p>
+        {error && <p role="alert">{error}</p>}
+        {!grading && <button type="button" className="workflow-primary" onClick={() => setFinalizeRun(previous => previous + 1)}>채점 다시 시도</button>}
+        <p className="workflow-muted">화면을 다시 열어도 이 풀이에서 이어갈 수 있어요.</p>
       </Card>
     </div>;
   }
@@ -1770,7 +1766,7 @@ export default function Quiz() {
             </h2>
             <p style={{ fontSize: 15, color: "var(--color-text-secondary)", margin: "0 0 28px" }}>{quizzes.length}문제 중 {correctCount}문제 정답</p>
             {attemptSaveNotice && (
-              <p style={{ margin: "0 0 20px", fontSize: 12, color: attemptSaveNotice.includes("실패") ? PINK : "var(--color-muted)" }}>
+              <p role={attemptSaveNotice.includes("실패") ? "alert" : "status"} style={{ margin: "0 0 20px", fontSize: 13, color: attemptSaveNotice.includes("실패") ? "var(--color-error)" : "var(--color-muted)" }}>
                 {attemptSaveNotice}
               </p>
             )}
@@ -1924,7 +1920,7 @@ export default function Quiz() {
             )}
 
             {analyzeError && (
-              <p style={{ margin: "0 0 12px", fontSize: 13, color: PINK }}>{analyzeError}</p>
+              <p className="workflow-field-error" role="alert" style={{ marginBottom: 12 }}>{analyzeError}</p>
             )}
             <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
               <button type="button" onClick={() => navigate(`${pageRoutes["오답 노트"]}?tab=wrong`)} disabled={analyzing} style={{
