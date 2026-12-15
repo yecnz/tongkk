@@ -40,7 +40,7 @@ it('restores card drafts after browser back and forward while retaining custom-l
   await render('/flashcards'); await click('카드 만들기'); await click('직접 카드 추가');
   await edit(container.querySelector('textarea')!, '뒤로 가도 남을 질문');
   await edit(container.querySelectorAll('textarea')[1], '뒤로 가도 남을 답');
-  await act(async () => (container.querySelector('.learning-header-back') as HTMLAnchorElement).click());
+  await act(async () => (container.querySelector('.brand-home') as HTMLButtonElement).click());
   expect(confirm).toHaveBeenCalledOnce(); expect(container.querySelector('textarea')!.value).toBe('뒤로 가도 남을 질문');
   await historyGo(-1); expect(window.location.pathname).toBe('/');
   await historyGo(1);

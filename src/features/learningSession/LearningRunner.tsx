@@ -108,7 +108,7 @@ export default function LearningRunner({ id, userId, onCompletedChange, introCon
     try { sessionStorage.setItem(introKey, 'read'); } catch { /* This visit still remembers the choice in React state. */ }
     setReadItems(previous => new Set(previous).add(item!.id));
   }
-  if (!session) return <Card className="learning-card learning-state"><h1 ref={heading} tabIndex={-1}>학습 세션</h1>
+  if (!session) return <Card className="learning-card learning-state"><h1 ref={heading} tabIndex={-1}>설명 학습</h1>
     <p role="status">{error || '학습 불러오는 중…'}</p>
     {error && <button type="button" onClick={() => { void refresh(); }}>다시 불러오기</button>}
     <LearningLink to="/learn" className="learning-button">학습 설정으로</LearningLink></Card>;
@@ -131,7 +131,7 @@ export default function LearningRunner({ id, userId, onCompletedChange, introCon
     <h3>내 설명 피드백</h3><LearningFeedback feedback={item.feedback} /></section> : null;
 
   return <>
-    <div className="learning-page-title"><p className="learning-eyebrow">학습 세션</p>
+    <div className="learning-page-title"><p className="learning-eyebrow">설명 학습</p>
       <h1 ref={heading} tabIndex={-1}>{session.status === 'completed' ? '학습 결과' : session.status === 'abandoned' ? '학습 취소' : session.status === 'paused' ? '일시 중단' : ['preparing', 'failed'].includes(session.status) ? '학습 준비' : stage}</h1>
     </div>
     <LearningProgress session={session} stage={stage} reading={reading} />

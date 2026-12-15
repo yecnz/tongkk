@@ -14,7 +14,7 @@ vi.mock('../../services/backend', () => ({ BACKEND_URL: '/api', getJsonRequestHe
   parseApiError: async () => '요청을 처리하지 못했어요.' }));
 vi.mock('../../common', () => ({
   Card: ({ children, ...props }: { children: ReactNode }) => h('section', props, children),
-  Sidebar: () => null, SidebarIcon: () => null, pageRoutes: { '학습 코스': '/study-paths' },
+  Sidebar: () => null, SidebarIcon: () => null, pageTitle: (label: string) => label, pageRoutes: { '학습 코스': '/study-paths' },
   useSidebarOpen: () => [false, () => {}],
 }));
 

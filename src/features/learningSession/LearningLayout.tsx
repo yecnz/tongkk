@@ -1,10 +1,14 @@
-import BrandLogo from '../../components/BrandLogo';
+import { PageHeader } from '../../components/PageHeader';
+import type { TutorialKey } from '../../tutorialContent';
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Sidebar, SidebarIcon, pageRoutes, type PageRouteLabel, useSidebarOpen } from '../../common';
+import { Sidebar, pageTitle, pageRoutes, type PageRouteLabel, useSidebarOpen } from '../../common';
 import { LearningNavigationContext } from './navigation';
-import LearningLink from './LearningLink';
 import './LearningSession.css';
+
+const guides: Partial<Record<PageRouteLabel, TutorialKey>> = {
+  '학습 세션': 'learn', '학습 코스': 'study-paths', '암기 카드': 'flashcards', '오답 노트': 'review', '마이페이지': 'mypage',
+};
 
 export default function LearningLayout({ children, active = '학습 세션' }: { children: ReactNode; active?: PageRouteLabel }) {
   const navigate = useNavigate();
@@ -26,12 +30,8 @@ export default function LearningLayout({ children, active = '학습 세션' }: {
   return <LearningNavigationContext.Provider value={navigation}>
     <div className="learning-page">
       {sidebar && <Sidebar active={active} onNav={item => { void go(pageRoutes[item]); }} onClose={() => setSidebar(false)} />}
-      <header className="learning-header">
-        <button type="button" className="learning-menu-button" aria-label={sidebar ? '메뉴 닫기' : '메뉴 열기'} onClick={() => setSidebar(!sidebar)}><SidebarIcon /></button>
-        <LearningLink to="/" className="brand-home"><BrandLogo /></LearningLink>
-        <span className="learning-header-label">/ {active === '오답 노트' ? '복습 관리' : active}</span>
-        <LearningLink to="/" className="learning-header-back">대시보드로</LearningLink>
-      </header>
+      <PageHeader label={pageTitle(active)} sidebar={sidebar} onOpenSidebar={() => setSidebar(!sidebar)}
+        onHome={() => { void go('/'); }} tutorialKey={guides[active]} />
       <main className="app-container learning-main">
         {error && <div className="learning-notice learning-error" role="alert">{error}</div>}
         {children}

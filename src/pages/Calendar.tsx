@@ -1,9 +1,9 @@
-import BrandLogo from "../components/BrandLogo";
+import { PageHeader } from "../components/PageHeader";
 import ExternalEvents from '../features/integrations/ExternalEvents';
 import ReviewQueue from '../features/review/ReviewQueue';
 import { useState, useEffect, type CSSProperties } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { PINK, CYAN, PAGE_BACKGROUND, pageRoutes, SidebarIcon, Sidebar, Card, useSidebarOpen } from "../common";
+import { PINK, CYAN, PAGE_BACKGROUND, pageRoutes, Sidebar, Card, useSidebarOpen } from "../common";
 import type { PageRouteLabel } from "../common";
 import { useCourses } from "../CourseContext";
 import { useAuth } from "../AuthContext";
@@ -295,12 +295,7 @@ export default function Calendar() {
         />
       )}
 
-      <div style={{ padding: "16px 24px", display: "flex", alignItems: "center", gap: 16, borderBottom: "1px solid var(--color-surface)" }}>
-        <button type="button" className="tongkk-hover-dim" onClick={() => setSidebar(!sidebar)} aria-label={sidebar ? "메뉴 닫기" : "메뉴 열기"} style={{ background: "none", border: "none", borderRadius: 8, cursor: "pointer", padding: 4 }}>
-          <SidebarIcon />
-        </button>
-        <button type="button" className="brand-home tongkk-hover-fade" onClick={() => navigate("/")}><BrandLogo /></button>
-      </div>
+      <PageHeader label="학습 캘린더" sidebar={sidebar} onOpenSidebar={() => setSidebar(!sidebar)} onHome={() => navigate("/")} tutorialKey="calendar" />
 
       <div className="app-container">
         <div style={{ marginBottom: 18 }}>

@@ -156,12 +156,12 @@ it('preserves an unsaved draft when cancelling material changes or page navigati
   await select('학습자료', '직접 입력');
   expect(container.querySelector('[role="combobox"][aria-label="학습자료"]')?.textContent).toBe('1강.pdf');
   expect(container.querySelector('textarea')?.value).toBe('프로세스란?');
-  await act(async () => (container.querySelector('.learning-header-back') as HTMLAnchorElement).click());
+  await act(async () => (container.querySelector('.brand-home') as HTMLButtonElement).click());
   expect(container.textContent).toContain('카드 초안을 확인하고 저장');
   expect(container.textContent).not.toContain('대시보드 화면');
   expect(confirm).toHaveBeenCalledTimes(2);
   confirm.mockReturnValue(true);
-  await act(async () => (container.querySelector('.learning-header-back') as HTMLAnchorElement).click());
+  await act(async () => (container.querySelector('.brand-home') as HTMLButtonElement).click());
   expect(container.textContent).toContain('대시보드 화면');
 });
 

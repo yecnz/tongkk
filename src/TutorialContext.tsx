@@ -30,6 +30,10 @@ type TutorialApi = {
 
 const TutorialCtx = createContext<TutorialApi | null>(null);
 
+export function useTutorialHelp() {
+  return useContext(TutorialCtx)?.open;
+}
+
 export function useTutorial(): TutorialApi {
   const ctx = useContext(TutorialCtx);
   if (!ctx) throw new Error("useTutorial must be used within TutorialProvider");

@@ -8,7 +8,7 @@ import type { CitationScope } from './sourceNavigation';
 const mocks = vi.hoisted(() => ({ load: vi.fn(), sign: vi.fn(), fetchFile: vi.fn(), summaries: vi.fn(),
   user: { id: 'user' }, noop: () => {}, digest: vi.fn() }));
 vi.mock('../../AuthContext', () => ({ useAuth: () => ({ user: mocks.user }) }));
-vi.mock('../../TutorialContext', () => ({ useTutorial: () => ({ ready: mocks.noop, maybeShow: mocks.noop, open: mocks.noop }) }));
+vi.mock('../../TutorialContext', () => ({ useTutorialHelp: () => mocks.noop, useTutorial: () => ({ ready: mocks.noop, maybeShow: mocks.noop, open: mocks.noop }) }));
 vi.mock('../../SampleDemoContext', () => ({ useSampleDemo: () => ({ openSampleDemo: mocks.noop }) }));
 vi.mock('../../ToastContext', () => ({ useToast: () => ({ showToast: mocks.noop }) }));
 vi.mock('../../AuthGateContext', () => ({ useAuthGate: () => ({ requireAuth: () => true, openLogin: mocks.noop }) }));

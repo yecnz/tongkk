@@ -1,10 +1,10 @@
-import BrandLogo from "../components/BrandLogo";
+import { PageHeader } from "../components/PageHeader";
 import ConceptGraph from '../features/learningHistory/ConceptGraph';
 import ConceptHistory from '../features/learningHistory/ConceptHistory';
 import ReviewOverview from "../features/learningSession/ReviewOverview";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { PINK, CYAN, PAGE_BACKGROUND, BORDER_COLOR, MUTED_SURFACE, pageRoutes, SidebarIcon, Sidebar, Card, type PageRouteLabel, useSidebarOpen } from "../common";
+import { PINK, CYAN, PAGE_BACKGROUND, BORDER_COLOR, MUTED_SURFACE, pageRoutes, Sidebar, Card, type PageRouteLabel, useSidebarOpen } from "../common";
 import { useToast } from "../ToastContext";
 import { useAuth } from "../AuthContext";
 import { loadAllQuizAttemptsFromServer, type SavedQuizAttemptWithCourse } from "../services/quizAttempts";
@@ -136,13 +136,7 @@ export default function Stats() {
     <div style={{ background: PAGE_BACKGROUND, minHeight: "100vh", fontFamily: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" }}>
       {sidebar && <Sidebar active={page} onNav={item => navigate(pageRoutes[item])} onClose={() => setSidebar(false)} />}
 
-      <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--color-surface)", display: "flex", alignItems: "center", gap: 16 }}>
-        <button type="button" className="tongkk-hover-dim" onClick={() => setSidebar(!sidebar)} aria-label={sidebar ? "메뉴 닫기" : "메뉴 열기"} style={{ background: "none", border: "none", borderRadius: 8, cursor: "pointer", padding: 4 }}>
-          <SidebarIcon />
-        </button>
-        <button type="button" className="brand-home tongkk-hover-fade" onClick={() => navigate("/")}><BrandLogo /></button>
-        <span style={{ color: "var(--color-muted)", fontSize: 14 }}>/ 학습 통계</span>
-      </div>
+      <PageHeader label="학습 통계" sidebar={sidebar} onOpenSidebar={() => setSidebar(!sidebar)} onHome={() => navigate("/")} tutorialKey="stats" />
 
       <div className="stats-shell">
         <nav className="workflow-tabs" aria-label="통계 보기"><button type="button" aria-pressed={!showConcepts && !showGraph} onClick={() => setParams({})}>학습 통계</button><button type="button" aria-pressed={showConcepts} onClick={() => setParams({ view: 'concepts' })}>개념별 학습 기록</button><button type="button" aria-pressed={showGraph} onClick={() => setParams({ view: 'graph' })}>개념 지도</button></nav>

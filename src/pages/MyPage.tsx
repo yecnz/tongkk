@@ -1,11 +1,11 @@
-import BrandLogo from "../components/BrandLogo";
+import { PageHeader } from "../components/PageHeader";
 import ChangePasswordModal from "../components/ChangePasswordModal";
 import SourceConnections from '../features/integrations/SourceConnections';
 import CalendarConnections from '../features/integrations/CalendarConnections';
 import LearningPreferences from '../features/review/LearningPreferences';
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { PINK, CYAN, PAGE_BACKGROUND, pageRoutes, SidebarIcon, Sidebar, Card, useSidebarOpen } from "../common";
+import { PINK, CYAN, PAGE_BACKGROUND, pageRoutes, Sidebar, Card, useSidebarOpen } from "../common";
 import { useAuth } from "../AuthContext";
 import { useAuthGate } from "../AuthGateContext";
 import { useToast } from "../ToastContext";
@@ -416,13 +416,7 @@ export default function MyPage() {
       {user && showPasswordChange && <ChangePasswordModal key={user.id} onClose={() => setShowPasswordChange(false)} />}
       <SettingsModal type={settingsDialog} onClose={() => setSettingsDialog(null)} onDeleteData={handleDeleteData} currentEmail={user?.email} onChangeEmail={updateEmail} />
 
-      <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--color-border-soft)", display: "flex", alignItems: "center", gap: 16 }}>
-        <button type="button" className="tongkk-hover-dim" onClick={() => setSidebar(!sidebar)} aria-label={sidebar ? "메뉴 닫기" : "메뉴 열기"} style={{ background: "none", border: "none", borderRadius: 8, cursor: "pointer", padding: 4 }}>
-          <SidebarIcon />
-        </button>
-        <button type="button" className="brand-home tongkk-hover-fade" onClick={() => navigate("/")}><BrandLogo /></button>
-        <span style={{ color: "var(--color-muted)", fontSize: 14 }}>/ 마이페이지</span>
-      </div>
+      <PageHeader label="마이페이지" sidebar={sidebar} onOpenSidebar={() => setSidebar(!sidebar)} onHome={() => navigate("/")} tutorialKey="mypage" />
 
       <div className="app-container narrow">
         {/* 상단: 프로필 (왼) + 앱 설정 (오) */}

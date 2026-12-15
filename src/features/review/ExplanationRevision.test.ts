@@ -18,6 +18,6 @@ it('reconciles a lost submit response after reload and allows saved navigation',
   await act(async () => root.render(h(MemoryRouter, { initialEntries: ['/learn/s/revisions/r'] }, h(Routes, null,
     h(Route, { path: '/learn/:sessionId/revisions/:revisionId', element: h(ExplanationRevision) }), h(Route, { path: '/', element: h('p', null, '대시보드 도착') })))));
   expect(localStorage.getItem('tongkk:revision:u:r')).toBeNull();
-  await act(async () => (container.querySelector('.learning-header-back') as HTMLAnchorElement).click());
+  await act(async () => (container.querySelector('.brand-home') as HTMLButtonElement).click());
   expect(container.textContent).toContain('대시보드 도착');
 });

@@ -1,11 +1,10 @@
 import QuizText from "./quiz/QuizText";
 import { SourceCitationContext } from '../features/sources/citationContext';
-import BrandLogo from "../components/BrandLogo";
-import { useCallback, useState, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { PageHeader } from "../components/PageHeader";
+import { useCallback, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Navigate, useNavigate, useLocation } from "react-router-dom";
-import { PINK, CYAN, CARD_BACKGROUND, PAGE_BACKGROUND, BORDER_COLOR, MUTED_SURFACE, pageRoutes, SidebarIcon, Sidebar, Card, type PageRouteLabel, useSidebarOpen } from "../common";
+import { PINK, CYAN, CARD_BACKGROUND, PAGE_BACKGROUND, BORDER_COLOR, MUTED_SURFACE, pageRoutes, Sidebar, Card, type PageRouteLabel, useSidebarOpen } from "../common";
 import { useTutorial } from "../TutorialContext";
-import { TutorialHelpButton } from "../components/TutorialHelpButton";
 import ModalDialog from "../components/ModalDialog";
 import { hasPageMarkers } from "../utils/pageMarkers";
 import {
@@ -177,20 +176,6 @@ const shuffleQuizOptions = (questions: QuizQuestion[], fallbackType?: QuizQuesti
     return { ...quiz, options: order.map(idx => options[idx]), answer: newAnswer };
   });
 
-type HeaderProps = { label: string; onOpenSidebar: () => void; onHome: () => void; extra?: ReactNode };
-
-const Header = ({ label, onOpenSidebar, onHome, extra }: HeaderProps) => (
-  <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--color-border-soft)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-    <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-      <button type="button" className="tongkk-hover-dim" onClick={onOpenSidebar} aria-label="메뉴 열기/닫기" style={{ background: "none", border: "none", borderRadius: 8, cursor: "pointer", padding: 4 }}>
-        <SidebarIcon />
-      </button>
-      <button type="button" className="brand-home tongkk-hover-fade" onClick={onHome}><BrandLogo /></button>
-      <span style={{ color: "var(--color-muted)", fontSize: 14 }}>/ {label}</span>
-    </div>
-    {extra}
-  </div>
-);
 
 export default function Quiz() {
   const navigate = useNavigate();
@@ -1250,7 +1235,7 @@ export default function Quiz() {
     return (
       <div style={{ background: PAGE_BACKGROUND, minHeight: "100vh", fontFamily: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" }}>
         {sidebarEl}
-        <Header label="퀴즈 생성" onOpenSidebar={() => setSidebar(!sidebar)} onHome={() => navigate("/")} extra={<TutorialHelpButton tutorialKey="quiz-setup" />} />
+        <PageHeader sidebar={sidebar} tutorialKey="quiz-setup" label="퀴즈 생성" onOpenSidebar={() => setSidebar(!sidebar)} onHome={() => handleNav("대시보드")} />
         <div className="app-container narrow">
           <button type="button" onClick={handleCourseBack} style={{
             background: "none", border: "none", color: "var(--color-muted)", cursor: "pointer", fontSize: 14, marginBottom: 20, padding: 0
@@ -1775,7 +1760,7 @@ export default function Quiz() {
       try {
         const analysis = await analyzeWrongAnswers(selectedCourse, items);
         await saveWrongAnswerAnalysisToServer(selectedCourse, analysis);
-        navigate(pageRoutes["오답 노트"]);
+        navigate(`${pageRoutes["오답 노트"]}?tab=wrong`);
       } catch (err) {
         setAnalyzeError(err instanceof Error ? err.message : "오답 분석에 실패했습니다.");
       } finally {
@@ -1785,7 +1770,7 @@ export default function Quiz() {
     return (
       <div style={{ background: PAGE_BACKGROUND, minHeight: "100vh", fontFamily: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" }}>
         {sidebarEl}
-        <Header label="퀴즈 결과" onOpenSidebar={() => setSidebar(!sidebar)} onHome={() => navigate("/")} />
+        <PageHeader sidebar={sidebar} tutorialKey="quiz-result" label="퀴즈 결과" onOpenSidebar={() => setSidebar(!sidebar)} onHome={() => handleNav("대시보드")} />
         <div style={{ padding: 24, maxWidth: 760, margin: "40px auto", textAlign: "center" }}>
           <div style={{ textAlign: "left", marginBottom: 16 }}>
             <button type="button" onClick={handleResultBack} style={{
@@ -1961,11 +1946,11 @@ export default function Quiz() {
               <p style={{ margin: "0 0 12px", fontSize: 13, color: PINK }}>{analyzeError}</p>
             )}
             <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
-              <button type="button" onClick={() => navigate(pageRoutes["오답 노트"])} disabled={analyzing} style={{
+              <button type="button" onClick={() => navigate(`${pageRoutes["오답 노트"]}?tab=wrong`)} disabled={analyzing} style={{
                 padding: "12px 24px", borderRadius: 12, border: "1px solid var(--color-border-soft)",
                 background: "var(--color-card)", fontSize: 14, fontWeight: 700,
                 cursor: analyzing ? "default" : "pointer", color: "var(--color-text)", opacity: analyzing ? 0.6 : 1
-              }}>오답 노트 보기</button>
+              }}>오답 문항 보기</button>
               <button type="button" onClick={retryQuiz} disabled={analyzing || pendingSave} style={{
                 padding: "12px 24px", borderRadius: 12, border: "1px solid var(--color-border-soft)",
                 background: "var(--color-card)", fontSize: 14, fontWeight: 700,
@@ -2001,7 +1986,7 @@ export default function Quiz() {
     return (
       <div style={{ background: PAGE_BACKGROUND, minHeight: "100vh", fontFamily: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" }}>
         {sidebarEl}
-        <Header label="퀴즈 생성" onOpenSidebar={() => setSidebar(!sidebar)} onHome={() => navigate("/")} />
+        <PageHeader sidebar={sidebar} tutorialKey="quiz-setup" label="퀴즈 생성" onOpenSidebar={() => setSidebar(!sidebar)} onHome={() => handleNav("대시보드")} />
         <div style={{ padding: 24, maxWidth: 600, margin: "40px auto" }}>
           <Card style={{ padding: 28, textAlign: "center" }}>
             <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--color-text-secondary)" }}>표시할 퀴즈가 없습니다.</p>
@@ -2020,7 +2005,7 @@ export default function Quiz() {
     <SourceCitationContext.Provider value={{ courseName: selectedCourse, materials, materialIds: reviewAttempt?.materialIds || priorQuizSets.find(item => item.id === activeQuizSetId)?.materialIds || selectedMaterialIds }}>
     <div style={{ background: PAGE_BACKGROUND, minHeight: "100vh", fontFamily: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" }}>
       {sidebarEl}
-      <Header label={openedQuizTitle || `${selectedCourse} 퀴즈`} onOpenSidebar={() => setSidebar(!sidebar)} onHome={() => navigate("/")}
+      <PageHeader sidebar={sidebar} tutorialKey="quiz-solve" label={openedQuizTitle || `${selectedCourse} 퀴즈`} onOpenSidebar={() => setSidebar(!sidebar)} onHome={() => handleNav("대시보드")}
         extra={
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
             {examMode && !reviewMode && remainingSeconds !== null && (

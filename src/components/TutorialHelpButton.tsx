@@ -1,11 +1,12 @@
 import type { CSSProperties } from "react";
 import { BORDER_COLOR } from "../common";
-import { useTutorial } from "../TutorialContext";
+import { useTutorialHelp } from "../TutorialContext";
 import type { TutorialKey } from "../tutorialContent";
 
 // 페이지 헤더의 상시 '?' 재열람 버튼. 이 화면의 튜토리얼을 처음부터 다시 연다('본 적 있음'은 유지).
 export function TutorialHelpButton({ tutorialKey, style }: { tutorialKey: TutorialKey; style?: CSSProperties }) {
-  const { open } = useTutorial();
+  const open = useTutorialHelp();
+  if (!open) return null;
   return (
     <button
       type="button"

@@ -3,7 +3,8 @@
 // 마이페이지·AI 튜터는 진입 시 직관적이라 튜토리얼 대상이 아니다(plan: notes/tutorial-redesign-plan.md).
 // 마이크로카피는 한국어·행동 지향, 한 스텝 1~2문장.
 
-export type TutorialKey = "welcome" | "dashboard" | "summary-upload" | "summary-result" | "quiz-setup" | "quiz-solve";
+export type TutorialKey = "welcome" | "dashboard" | "summary-upload" | "summary-result" | "quiz-setup" | "quiz-solve"
+  | "quiz-result" | "learn" | "review" | "flashcards" | "study-paths" | "calendar" | "stats" | "mypage";
 
 export type TutorialStep = {
   title: string;
@@ -24,7 +25,19 @@ export type TutorialConfig = {
   steps: TutorialStep[];
 };
 
+function guide(title: string, action: string, body: string): TutorialConfig {
+  return { title, placement: "sheet", version: 1, steps: [{ title: action, body }] };
+}
+
 export const TUTORIALS: Record<TutorialKey, TutorialConfig> = {
+  learn: guide("설명 학습", "내 말로 설명하기", "과목과 자료를 고르고 페이지 범위를 입력해 주세요. 먼저 직접 설명한 뒤, 막히면 힌트를 보고 답안을 보완해 보세요."),
+  review: guide("복습 관리", "오늘 복습부터 시작하기", "오늘 복습에서 설명 학습과 암기 카드를 이어가세요. 학습 이슈에서는 부족한 개념을, 오답 문항에서는 틀린 문제를 확인할 수 있어요."),
+  flashcards: guide("암기 카드", "카드를 만들고 기억 확인하기", "카드 만들기에서 강의자료를 선택하거나 오답 문항을 가져오세요. 답을 떠올린 뒤 정답을 확인하고 기억한 정도를 표시해 주세요."),
+  "study-paths": guide("학습 코스", "강의자료로 코스 만들기", "같은 과목에서 자료를 최대 6개 골라 초안을 만드세요. 단원 순서와 포함 여부를 정한 뒤 저장하면 순서대로 학습할 수 있어요."),
+  "quiz-result": guide("퀴즈 결과", "틀린 문제 복습하기", "문항별 답과 해설을 확인해 보세요. 오답 문항 보기에서 틀린 문제를 모아 다시 풀 수 있어요."),
+  calendar: guide("학습 캘린더", "날짜별 일정 확인하기", "날짜를 선택해 그날의 일정과 학습 계획을 확인하세요."),
+  stats: guide("학습 통계", "학습 기록 살펴보기", "과목별 학습 현황을 확인하고, 학습한 개념을 다시 살펴보세요."),
+  mypage: guide("마이페이지", "나에게 맞게 설정하기", "계정 정보를 확인하고 화면 크기와 테마를 원하는 대로 조정하세요."),
   welcome: {
     version: 1,
     title: "Tongkk 시작하기",
@@ -61,7 +74,7 @@ export const TUTORIALS: Record<TutorialKey, TutorialConfig> = {
     steps: [
       {
         title: "자료를 올려 시작하기",
-        body: "파일을 업로드하거나 텍스트를 붙여넣어 주세요.",
+        body: "함께 준비할 학습 자료가 있다면 먼저 선택한 후 파일을 올리거나 텍스트를 추가하세요. 자동 준비에는 AI 사용량이 추가되며, 초안을 확인한 뒤 저장할 수 있어요.",
       },
       {
         title: "요약에 반영할 자료 고르기",
