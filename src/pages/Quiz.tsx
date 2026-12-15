@@ -6,7 +6,8 @@ import { Navigate, useNavigate, useLocation } from "react-router-dom";
 import { PINK, CYAN, CARD_BACKGROUND, PAGE_BACKGROUND, BORDER_COLOR, MUTED_SURFACE, pageRoutes, Sidebar, Card, type PageRouteLabel, useSidebarOpen } from "../common";
 import { useTutorial } from "../TutorialContext";
 import ModalDialog from "../components/ModalDialog";
-import { hasPageMarkers } from "../utils/pageMarkers";
+import { hasPageMarkers, pageRangeError } from "../utils/pageMarkers";
+import { PageRangeField } from "../components/PageRangeField";
 import {
   generateQuiz,
   gradeSubjectiveAnswer,
@@ -819,8 +820,11 @@ export default function Quiz() {
     ? `총 ${selectedMaterials[0].pages}p`
     : "";
 
+  const rangeError = selectedHasPageMarkers && quizPageRange.trim() && view === "courseDetail"
+    ? pageRangeError(quizPageRange, buildMaterialSourceMarkdown(selectedMaterials)) : "";
+
   const generate = async () => {
-    if (!selectedCourse.trim()) return;
+    if (!selectedCourse.trim() || rangeError) return;
     const controller = new AbortController();
     abortRef.current = controller;
     setView("generating");
@@ -1231,7 +1235,7 @@ export default function Quiz() {
 
   // ── 과목 세부 (자료 + 설정) ──
   if (view === "courseDetail") {
-    const canGenerate = !isExtracting && selectedMaterials.length > 0 && !resumableDraft;
+    const canGenerate = !isExtracting && selectedMaterials.length > 0 && !resumableDraft && !rangeError;
     return (
       <div style={{ background: PAGE_BACKGROUND, minHeight: "100vh", fontFamily: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" }}>
         {sidebarEl}
@@ -1535,36 +1539,19 @@ export default function Quiz() {
               </div>
             </div>
 
-            <label style={{ fontSize: 13, fontWeight: 600, color: "var(--color-muted)", margin: "20px 0 8px", display: "block" }}>
-              반영할 페이지 <span style={{ fontWeight: 500 }}>(선택 · 비우면 전체)</span>
-            </label>
-            {selectedHasPageMarkers ? (
-              <input
-                value={quizPageRange}
-                onChange={e => setQuizPageRange(e.target.value)}
-                placeholder={quizPageHint ? `예: 1-5, 8  (${quizPageHint})` : "예: 1-5, 8"}
-                style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", borderRadius: 10, border: "1px solid var(--color-border-soft)", fontSize: 14, color: "var(--color-text-strong)", marginBottom: 16 }}
-              />
-            ) : (
-              <div style={{ padding: "10px 12px", borderRadius: 10, background: MUTED_SURFACE, fontSize: 12.5, lineHeight: 1.6, color: "var(--color-text-secondary)", marginBottom: 16 }}>
-                {selectedMaterials.length === 0
-                  ? "자료를 선택해 페이지 범위를 지정해 주세요."
-                  : selectedRawHasPageMarkers
-                    ? "페이지를 선택하려면 자료 출처를 원본으로 변경해 주세요."
-                    : "페이지 정보가 없습니다. 파일을 다시 업로드해 주세요."}
-              </div>
-            )}
-
-            <label style={{ fontSize: 13, fontWeight: 600, color: "var(--color-muted)", marginBottom: 8, display: "block" }}>
-              집중할 내용 <span style={{ fontWeight: 500 }}>(선택)</span>
-            </label>
-            <textarea
-              value={quizFocusPrompt}
-              onChange={e => setQuizFocusPrompt(e.target.value)}
-              placeholder="예: 핵심 정의와 비교 위주로 문제 내줘"
-              rows={2}
-              style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", borderRadius: 10, border: "1px solid var(--color-border-soft)", fontSize: 14, color: "var(--color-text-strong)", resize: "vertical", fontFamily: "inherit", lineHeight: 1.6 }}
-            />
+            <div className="workflow-surface workflow-stack" style={{ marginTop: 20 }}>
+              <PageRangeField value={selectedHasPageMarkers ? quizPageRange : ""} onChange={setQuizPageRange}
+                disabled={!selectedHasPageMarkers} error={rangeError}
+                hint={selectedHasPageMarkers
+                  ? (quizPageHint ? `${quizPageHint} · 비워 두면 전체 범위를 사용해요.` : undefined)
+                  : !selectedMaterials.length ? "자료를 선택해 페이지 범위를 지정해 주세요."
+                    : selectedRawHasPageMarkers ? "페이지를 선택하려면 자료 출처를 원본으로 변경해 주세요."
+                      : "페이지 정보가 없는 자료는 전체를 사용해요."} />
+              <label className="workflow-field">집중할 내용 (선택)
+                <textarea value={quizFocusPrompt} onChange={event => setQuizFocusPrompt(event.target.value)}
+                  placeholder="예: 핵심 정의와 비교 위주로 문제 내줘" rows={2} />
+              </label>
+            </div>
           </Card>
 
           {!isExtracting && selectedMaterials.length === 0 && (
@@ -1572,13 +1559,7 @@ export default function Quiz() {
               {materials.length === 0 ? "자료를 먼저 올려야 퀴즈를 만들 수 있습니다." : "반영할 자료를 1개 이상 선택해 주세요."}
             </p>
           )}
-          <button type="button" onClick={generate} disabled={!canGenerate} style={{
-            width: "100%", padding: "14px 0", borderRadius: 12, border: "none",
-            background: canGenerate ? PINK : "var(--color-border-soft)",
-            color: canGenerate ? "var(--color-on-brand)" : "var(--color-muted)",
-            fontSize: 16, fontWeight: 700,
-            cursor: canGenerate ? "pointer" : "not-allowed"
-          }}>
+          <button type="button" className="workflow-button workflow-primary" style={{ width: "100%" }} onClick={generate} disabled={!canGenerate}>
             {isExtracting ? "자료 분석 중..." : "퀴즈 생성하기"}
           </button>
         </div>

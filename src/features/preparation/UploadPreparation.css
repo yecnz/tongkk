@@ -1,0 +1,37 @@
+.summary-upload-card { padding: var(--ui-panel-padding); }
+.summary-upload-card .summary-upload-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 14px; }
+.summary-upload-card .summary-upload-tabs button { padding-inline: 8px; }
+.upload-preparation { display: grid; gap: 8px; padding: 14px 0; }
+.upload-preparation-heading { display: flex; align-items: center; gap: 4px; }
+.upload-preparation-heading h3 { font-size: var(--ui-body); font-weight: 700; color: var(--color-text-strong); }
+.upload-preparation-heading .workflow-muted { font-weight: 400; }
+.upload-preparation-heading button {
+  display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
+  color: var(--color-text-secondary); cursor: pointer;
+}
+.upload-preparation-heading button:is(:hover, [aria-expanded="true"]) { background: var(--color-muted-surface); color: var(--color-text-strong); }
+.upload-preparation-details { padding: 12px; background: var(--color-muted-surface); border-radius: var(--ui-radius); }
+.upload-preparation-details p + p { margin-top: 6px; }
+.upload-preparation strong { color: var(--color-pink-deep); }
+.upload-preparation-notice {
+  padding: 10px 12px; border-radius: var(--ui-radius); overflow-wrap: anywhere;
+  background: var(--color-tint-cyan); color: var(--color-cyan-deep); font-size: var(--ui-caption);
+}
+.summary-upload-card > :is(.workflow-field-error, .upload-preparation-notice, .workflow-button) { margin-bottom: 12px; }
+.summary-material-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px;
+  background: var(--color-card); border: 1px solid var(--color-border-soft); border-radius: var(--ui-radius);
+}
+.summary-material-row + .summary-material-row { margin-top: 8px; }
+.summary-material-row:has(input:checked) { background: var(--color-tint-pink); border-color: var(--color-pink-deep); }
+.summary-material-row label { display: flex; align-items: center; gap: 10px; flex: 1 1 190px; min-width: 0; cursor: pointer; }
+.summary-material-row .workflow-badge {
+  background: var(--color-tint-cyan); color: var(--color-cyan-deep); padding: 5px 10px;
+  border-radius: var(--ui-radius); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.summary-material-row .workflow-badge[data-state="failed"] { background: var(--color-tint-pink); color: var(--color-error); }
+.summary-material-row .workflow-badge:hover { text-decoration: underline; }
+@media (max-width: 600px) {
+  .summary-material-row label { flex-basis: 100%; }
+  .summary-material-row .workflow-badge { max-width: 100%; }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Card } from '../../common';
+import { PageRangeField } from '../../components/PageRangeField';
 import { fetchCourses } from '../../services/courses';
 import { PreparationRequestRejectedError, queuePreparation, type Preparation, type PreparationKind } from '../../services/preparation';
 import { workflowRequest } from '../../services/workflow';
@@ -11,9 +12,32 @@ import { learningRequest, type Scopes } from '../../services/learningSessions';
 import { formatLearningNumbers, learningPageNumbers, resolveLearningScope } from '../../utils/learningScope';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import './UploadPreparation.css';
 const labels: Record<PreparationKind, string> = { summary: '요약', quiz: '퀴즈', pack: '설명 학습' };
-export function PreparationOptions({ value, onChange, disabled }: { value: PreparationKind[]; onChange: (v: PreparationKind[]) => void; disabled?: boolean }) {
+type PreparationOptionsProps = { value: PreparationKind[]; onChange: (value: PreparationKind[]) => void; disabled?: boolean };
+function PreparationOptions({ value, onChange, disabled }: PreparationOptionsProps) {
   return <div className="workflow-options">{(Object.keys(labels) as PreparationKind[]).map(kind => <label key={kind}><input type="checkbox" disabled={disabled} checked={value.includes(kind)} onChange={e => onChange(e.target.checked ? [...value, kind] : value.filter(k => k !== kind))} />{labels[kind]}</label>)}</div>;
+}
+export function UploadPreparation(props: PreparationOptionsProps) {
+  const [expanded, setExpanded] = useState(false);
+  return <section className="upload-preparation" aria-label="함께 준비할 학습 자료">
+    <div className="upload-preparation-heading">
+      <h3>함께 준비할 학습 자료 <span className="workflow-muted">(선택)</span></h3>
+      <button type="button" aria-label="학습 자료 자동 준비 안내" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" />
+        </svg>
+      </button>
+    </div>
+    {expanded && <div className="upload-preparation-details workflow-muted">
+      <p>자료마다 선택한 초안(기본 요약 1개, 객관식 퀴즈 5문항, 설명 학습 최대 2개 개념)을 만들어요. 자료 상세에서 초안을 확인하고 저장해 주세요.</p>
+      <p>원문이 12,000자를 넘으면 업로드 후 자료 상세에서 페이지 범위를 나눠 준비해 주세요.</p>
+    </div>}
+    <PreparationOptions {...props} />
+    <p className="workflow-muted" aria-live="polite">{props.value.length
+      ? <>새 자료마다 선택한 초안을 만들며 <strong>AI 사용량이 추가돼요.</strong></>
+      : '업로드 전에 선택하면 새로 추가하는 자료의 초안을 함께 만들어요.'}</p>
+  </section>;
 }
 export default function PreparationPanel({ course, materialId, onApplied }: { course: string; materialId: string; onApplied?: (kind: PreparationKind, id: string) => void }) {
   const { user } = useAuth();
@@ -129,10 +153,10 @@ function PreparationContent({ owner, course, materialId, onApplied }: { owner: s
   return <Card className="workflow-surface workflow-panel workflow-stack workflow-preparation"><button type="button" className="workflow-preparation-toggle" aria-expanded={open} onClick={() => setOpen(v => !v)}>학습 자료 자동 준비 {open ? '접기' : '열기'}</button>
     {open && <><p className="workflow-muted">기본 요약 1개 · 객관식 퀴즈 5문항 · 설명 학습 최대 2개 개념. 선택한 종류의 초안을 만든 뒤 확인하고 저장해 주세요. 새 생성에는 AI 사용량이 추가됩니다.</p>
       <PreparationOptions value={kinds} disabled={locked} onChange={setKinds} />
-      <label className="workflow-field">페이지 범위 <input value={pages} maxLength={1000} disabled={locked || !scopes || !pageNumbers.length} placeholder="전체 또는 1-3, 5" onChange={e => setPages(e.target.value)} /></label>
-      {pageNumbers.length > 0 && <p className="workflow-muted">자료에 있는 페이지: {formatLearningNumbers(pageNumbers)} · 비워 두거나 ‘전체’를 입력하면 전체 범위를 준비합니다.</p>}
-      {scopes && <p className="workflow-muted">선택한 원문 {(selection?.chars || 0).toLocaleString()} / {scopes.max_chars.toLocaleString()}자{!pageNumbers.length ? ' · 페이지 정보가 없는 자료는 전체로 준비합니다.' : ''}</p>}
-      {selection?.error && <p role="alert">{selection.error}{!pageNumbers.length ? ' 긴 텍스트는 필요한 부분을 별도 자료로 추가해 주세요.' : ' 페이지 범위를 나눠 준비할 수 있어요.'}</p>}
+      <PageRangeField value={pages} onChange={setPages} maxLength={1000} disabled={locked || !scopes || !pageNumbers.length}
+        hint={pageNumbers.length ? `자료에 있는 페이지: ${formatLearningNumbers(pageNumbers)} · 비워 두면 전체 범위를 준비해요.` : scopes ? '페이지 정보가 없는 자료는 전체로 준비해요.' : scopeError ? '자료 범위를 먼저 확인해 주세요.' : '자료 범위를 확인하고 있어요.'}
+        error={selection?.error && selection.error + (!pageNumbers.length ? ' 긴 텍스트는 필요한 부분을 별도 자료로 추가해 주세요.' : ' 페이지 범위를 나눠 준비할 수 있어요.')} />
+      {scopes && <p className="workflow-muted">선택한 원문 {(selection?.chars || 0).toLocaleString()} / {scopes.max_chars.toLocaleString()}자</p>}
       <label className="workflow-check"><input type="checkbox" checked={regenerate} disabled={locked} onChange={e => setRegenerate(e.target.checked)} />같은 범위도 새로 생성 (기존 학습 기록은 보존)</label>
       <button type="button" className="workflow-button workflow-primary" disabled={busy || !kinds.length || (!entry.current && (!scopes || !courseId || Boolean(scopeError) || Boolean(selection?.error)))} onClick={() => { void create(); }}>{entry.current ? '이전 준비 요청 결과 확인' : '선택한 학습 자료 준비'}</button>
       {entry.current && !busy && <p className="workflow-muted">연결이 끊겨도 같은 요청으로 확인하므로 중복 생성하지 않아요.</p>}

@@ -1,13 +1,39 @@
 import { useState, type CSSProperties } from "react";
 import { PINK, Card } from "../../common";
+import { PageRangeField } from "../../components/PageRangeField";
+import { hasPageMarkers, pageRangeError } from "../../utils/pageMarkers";
 import type { SummaryTemplate } from "../../services/gpt";
 import { summaryTypeIcon } from "./utils";
 
-type TemplateSelectViewProps = { onSelect: (template: SummaryTemplate, opts?: { pageRange?: string; focusPrompt?: string }) => void; onBack: () => void; pageHint?: string };
+type TemplateSelectViewProps = { onSelect: (template: SummaryTemplate, opts?: { pageRange?: string; focusPrompt?: string }) => void; onBack: () => void; pageHint?: string; markdown: string };
 
-export const TemplateSelectView = ({ onSelect, onBack, pageHint }: TemplateSelectViewProps) => {
+type SummaryRangeSettingsProps = {
+  pageRange: string;
+  onRange: (value: string) => void;
+  focusPrompt: string;
+  onFocus: (value: string) => void;
+  pageHint?: string;
+  error: string;
+  disabledHint?: string;
+};
+
+export function SummaryRangeSettings({ pageRange, onRange, focusPrompt, onFocus, pageHint, error, disabledHint }: SummaryRangeSettingsProps) {
+  return <div className="workflow-surface workflow-stack">
+    <PageRangeField value={disabledHint ? "" : pageRange} onChange={onRange} disabled={Boolean(disabledHint)} error={error}
+      hint={disabledHint || (pageHint ? `${pageHint} · 비워 두면 전체 범위를 사용해요.` : undefined)} />
+    <label className="workflow-field">
+      집중할 내용 (선택)
+      <textarea value={focusPrompt} onChange={event => onFocus(event.target.value)}
+        placeholder="예: 시험에 나올 핵심 정의와 공식 위주로 정리해줘" rows={3} style={{ resize: "vertical" }} />
+    </label>
+  </div>;
+}
+
+export const TemplateSelectView = ({ onSelect, onBack, pageHint, markdown }: TemplateSelectViewProps) => {
   const [pageRange, setPageRange] = useState("");
   const [focusPrompt, setFocusPrompt] = useState("");
+  const hasPages = hasPageMarkers(markdown);
+  const error = hasPages ? pageRangeError(pageRange, markdown) : "";
   // 아이콘 색은 브랜드 핑크 하나로 통일한다(색을 여러 개 쓰면 통일감이 없어 촌스러워진다).
   // 카드 구분은 색이 아니라 아이콘 모양이 담당. accent는 아이콘·호버 색(--accent)으로 쓴다.
   const templates: Array<{ key: SummaryTemplate; name: string; desc: string; accent: string }> = [
@@ -28,42 +54,22 @@ export const TemplateSelectView = ({ onSelect, onBack, pageHint }: TemplateSelec
         <p style={{ margin: 0, fontSize: 13, color: "var(--color-muted)" }}>요약 범위와 형식을 선택해 주세요</p>
       </div>
 
-      <div style={{ display: "grid", gap: 14, marginBottom: 24, maxWidth: 720 }}>
-        <div>
-          <label style={{ display: "block", marginBottom: 6, fontSize: 13, fontWeight: 800, color: "var(--color-text)" }}>
-            반영할 페이지 <span style={{ fontWeight: 600, color: "var(--color-muted)" }}>(선택 · 비우면 전체)</span>
-          </label>
-          <input
-            value={pageRange}
-            onChange={e => setPageRange(e.target.value)}
-            placeholder={pageHint ? `예: 1-5, 8  (${pageHint})` : "예: 1-5, 8"}
-            style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", borderRadius: 10, border: "1px solid var(--color-border-soft)", fontSize: 14, color: "var(--color-text-strong)" }}
-          />
-        </div>
-        <div>
-          <label style={{ display: "block", marginBottom: 6, fontSize: 13, fontWeight: 800, color: "var(--color-text)" }}>
-            집중할 내용 <span style={{ fontWeight: 600, color: "var(--color-muted)" }}>(선택)</span>
-          </label>
-          <textarea
-            value={focusPrompt}
-            onChange={e => setFocusPrompt(e.target.value)}
-            placeholder="예: 시험에 나올 핵심 정의와 공식 위주로 정리해줘"
-            rows={3}
-            style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", borderRadius: 10, border: "1px solid var(--color-border-soft)", fontSize: 14, color: "var(--color-text-strong)", resize: "vertical", fontFamily: "inherit", lineHeight: 1.6 }}
-          />
-        </div>
+      <div style={{ marginBottom: 24, maxWidth: 720 }}>
+        <SummaryRangeSettings pageRange={pageRange} onRange={setPageRange} focusPrompt={focusPrompt} onFocus={setFocusPrompt}
+          pageHint={pageHint} error={error} disabledHint={hasPages ? undefined : "페이지 정보가 없는 자료는 전체를 요약해요."} />
       </div>
 
       <div className="summary-template-grid">
         {templates.map(t => (
           <Card key={t.key} className="tongkk-hover-lift" style={{ padding: 0, overflow: "hidden" }}>
-            <button type="button" onClick={() => onSelect(t.key, { pageRange, focusPrompt })} className="summary-template-card" style={{
+            <button type="button" disabled={Boolean(error)} onClick={() => onSelect(t.key, { pageRange: hasPages ? pageRange : "", focusPrompt })} className="summary-template-card" style={{
               width: "100%",
               minHeight: 180,
-              padding: 24,
+              padding: "var(--ui-panel-padding)",
               border: "none",
               background: "var(--color-card)",
-              cursor: "pointer",
+              cursor: error ? "default" : "pointer",
+              opacity: error ? 0.6 : 1,
               textAlign: "left",
               display: "flex",
               flexDirection: "column",

@@ -1,14 +1,13 @@
 import { selectSavedSummary } from '../services/summarySelection';
 import { preparationStatusLabel, usePreparationStatuses } from '../features/preparation/usePreparationStatuses';
 import { SourceCitationContext } from "../features/sources/citationContext";
-import BrandLogo from "../components/BrandLogo";
-import { PreparationOptions } from "../features/preparation/PreparationPanel";
+import { PageHeader } from "../components/PageHeader";
+import { UploadPreparation } from "../features/preparation/PreparationPanel";
 import { prepareUploadedMaterials, type PreparationKind } from "../services/preparation";
 import { useState, useRef, useEffect, useLayoutEffect, type CSSProperties } from "react";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { PINK, CYAN, PAGE_BACKGROUND, BORDER_COLOR, MUTED_SURFACE, pageRoutes, SidebarIcon, Sidebar, Card, useSidebarOpen } from "../common";
+import { PINK, CYAN, PAGE_BACKGROUND, BORDER_COLOR, MUTED_SURFACE, pageRoutes, Sidebar, Card, useSidebarOpen } from "../common";
 import { useTutorial } from "../TutorialContext";
-import { TutorialHelpButton } from "../components/TutorialHelpButton";
 import { summarizeWithTemplate, type SummaryTemplate } from "../services/gpt";
 import { resolveSummaryRequest } from "../services/summaryGeneration";
 import { summarizeWithTemplateStream } from "../services/summaryStream";
@@ -23,12 +22,12 @@ import { loadSummariesFromServer, saveSummaryToServer, type SavedSummary } from 
 import type { SavedQuizSet } from "../services/quizSets";
 import { appendCourseMaterials, combineMaterialsMarkdown, deleteCourseMaterialFromServer, getFileMaterialId, loadCourseMaterialsFromServer, uploadCourseMaterialFile, MAX_ORIGINAL_FILE_BYTES, type CourseMaterial } from "../services/materials";
 import { MaterialDeleteConfirmModal } from "../components/MaterialDeleteConfirmModal";
-import { hasPageMarkers } from "../utils/pageMarkers";
+import { hasPageMarkers, pageRangeError } from "../utils/pageMarkers";
 import { saveResumePoint } from "../services/dashboardState";
 import { MaterialDetailView } from "./summary/MaterialDetailView";
 import { QuizCreateView } from "./summary/QuizCreateView";
 import { SummaryResultView } from "./summary/SummaryResultView";
-import { TemplateSelectView } from "./summary/TemplateSelectView";
+import { SummaryRangeSettings, TemplateSelectView } from "./summary/TemplateSelectView";
 import type { MaterialDetailTab, UploadFailureKind } from "./summary/types";
 import { classifyUploadFailure, formatHubDate, summaryTypeIcon, templateLabels, writeLastSummaryId } from "./summary/utils";
 
@@ -389,6 +388,8 @@ export default function Summary() {
     filesRef.current = [];
     setFiles([]);
     setUploadStatuses([]);
+    setPreparationNotice("");
+    setAutoPreparationKinds([]);
     setUploading(false);
     setIsExtracting(false);
     setExtractError("");
@@ -417,6 +418,7 @@ export default function Summary() {
   const selectedMarkdown = combineMaterialsMarkdown(selectedMaterials);
   // 선택 자료에 페이지 마커가 하나도 없으면 '반영할 페이지'가 동작하지 않으므로 입력을 막고 안내한다.
   const selectedHasPageMarkers = selectedMaterials.some(material => hasPageMarkers(material.markdown));
+  const summaryRangeError = selectedHasPageMarkers ? pageRangeError(summaryPageRange, selectedMarkdown) : "";
   // 페이지 범위 입력 힌트는 자료가 하나일 때만 명확하므로 그 경우에만 보여준다.
   const summaryPageHint = selectedMaterials.length === 1
     ? (selectedMaterials[0].pages
@@ -907,6 +909,7 @@ export default function Summary() {
   const handleSelectedFiles = async (incomingFiles: File[], retry = false) => {
     const operation = beginUpload();
     if (!operation) return;
+    setPreparationNotice("");
     try {
       await processSelectedFiles(incomingFiles, operation, retry);
     } catch (err) {
@@ -951,6 +954,7 @@ export default function Summary() {
 
     const operation = beginUpload();
     if (!operation) return;
+    setPreparationNotice("");
     setUploading(true);
     setExtractError("");
     try {
@@ -1485,14 +1489,9 @@ export default function Summary() {
         </div>
       )}
 
-      <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--color-border-soft)", display: "flex", alignItems: "center", gap: 16 }}>
-        <button type="button" className="tongkk-hover-dim" onClick={() => setSidebar(!sidebar)} aria-label={sidebar ? "메뉴 닫기" : "메뉴 열기"} style={{ background: "none", border: "none", borderRadius: 8, cursor: "pointer", padding: 4 }}>
-          <SidebarIcon />
-        </button>
-        <button type="button" className="brand-home tongkk-hover-fade" onClick={() => navigate("/")}><BrandLogo /></button>
-        <span style={{ color: "var(--color-muted)", fontSize: 14 }}>/ 자료 요약</span>
-        <TutorialHelpButton tutorialKey="summary-upload" style={{ marginLeft: "auto" }} />
-      </div>
+      <PageHeader label={view === "quizCreate" ? "퀴즈 생성" : "자료 요약"} sidebar={sidebar}
+        onOpenSidebar={() => setSidebar(!sidebar)} onHome={() => navigate("/")}
+        tutorialKey={view === "quizCreate" ? "quiz-setup" : view === "summaryResult" || view === "materialDetail" ? "summary-result" : "summary-upload"} />
 
       <div
         className={view === "summaryResult" || view === "materialDetail" ? "app-container wide" : "app-container"}
@@ -1500,7 +1499,7 @@ export default function Summary() {
         style={view === "summaryResult" || view === "materialDetail" ? { padding: "18px 20px" } : undefined}
       >
         {view === "templates" && (
-          <TemplateSelectView onSelect={handleTemplateSelect} onBack={() => setView(templatesBackView)} pageHint={summaryPageHint} />
+          <TemplateSelectView onSelect={handleTemplateSelect} onBack={() => setView(templatesBackView)} markdown={selectedMarkdown} pageHint={summaryPageHint} />
         )}
 
         {view === "summaryResult" && selectedTemplate && (
@@ -1567,33 +1566,14 @@ export default function Summary() {
 
         {view === "upload" && selectedCourse && (
           <div>
-            <Card className="learning-card"><h3>업로드 후 함께 준비할 학습 자료</h3>
-              <PreparationOptions value={autoPreparationKinds} disabled={uploading || isExtracting} onChange={setAutoPreparationKinds} />
-              <p className="learning-caption">다음에 올릴 파일·텍스트에 적용돼요. 자료마다 기본 요약 1개, 객관식 퀴즈 5문항, 설명 학습 최대 2개 개념 중 선택한 초안을 준비합니다.</p>
-              <p className="learning-caption">선택만으로 생성되지는 않아요. 업로드 후 AI 사용량이 추가되며, 초안을 확인하고 저장해야 학습 자료에 반영됩니다. 긴 자료는 업로드 후 상세 화면에서 12,000자 이내로 페이지 범위를 나눠 준비해 주세요.</p>
-              {preparationNotice && <p role="status">{preparationNotice}</p>}
-              {preparationStatus.error && <p role="status">{preparationStatus.error}</p>}
-            </Card>
-            <button type="button" onClick={() => navigate(pageRoutes["대시보드"])} style={{
-              background: "none", border: "none", color: "var(--color-muted)", cursor: "pointer", fontSize: 14, marginBottom: 20, padding: 0
-            }}>← 대시보드로</button>
-              <Card style={{ padding: 24 }}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
+              <Card className="summary-upload-card">
+                <div className="workflow-tabs summary-upload-tabs">
                   {(["file", "text"] as const).map(mode => (
                     <button
                       key={mode}
                       type="button"
                       onClick={() => setInputMode(mode)}
-                      style={{
-                        padding: "10px 0",
-                        borderRadius: 10,
-                        border: inputMode === mode ? "1px solid color-mix(in srgb, var(--color-pink) 33%, transparent)" : `1px solid ${BORDER_COLOR}`,
-                        background: inputMode === mode ? "var(--color-tint-pink)" : "var(--color-card)",
-                        color: inputMode === mode ? PINK : "var(--color-text-secondary)",
-                        fontSize: 13,
-                        fontWeight: 800,
-                        cursor: "pointer",
-                      }}
+                      aria-pressed={inputMode === mode}
                     >
                       {mode === "file" ? "파일 업로드" : "텍스트 붙여넣기"}
                     </button>
@@ -1608,18 +1588,15 @@ export default function Summary() {
                     onClick={() => fileRef.current?.click()}
                     style={{
                       border: `2px dashed ${dragOver ? "color-mix(in srgb, var(--color-cyan) 40%, transparent)" : BORDER_COLOR}`,
-                      borderRadius: 14, padding: "40px 20px", textAlign: "center",
+                      borderRadius: "var(--ui-radius)", padding: "var(--ui-panel-padding)", textAlign: "center",
                       cursor: "pointer", background: dragOver ? "var(--color-tint-cyan)" : MUTED_SURFACE,
-                      transition: "all 0.2s", marginBottom: 20
+                      transition: "background 0.2s, border-color 0.2s"
                     }}
                   >
-                    <input ref={fileRef} type="file" multiple accept=".pdf,.ppt,.pptx,.docx,.txt,.md,.jpg,.jpeg,.png,.webp,.gif,.bmp,.tif,.tiff"
+                    <input ref={fileRef} type="file" multiple disabled={uploading || isExtracting} accept=".pdf,.ppt,.pptx,.docx,.txt,.md,.jpg,.jpeg,.png,.webp,.gif,.bmp,.tif,.tiff"
                       onChange={e => { handleFiles(e.target.files); e.target.value = ""; }} style={{ display: "none" }} />
                     <p style={{ margin: "0 0 8px", fontSize: 14, color: "var(--color-muted)" }}>강의자료 파일을 드래그하거나</p>
-                    <button type="button" style={{
-                      marginTop: 12, padding: "8px 20px", borderRadius: 10, border: "1px solid var(--color-border-soft)",
-                      background: "var(--color-card)", fontSize: 13, cursor: "pointer", color: "var(--color-text)"
-                    }}>파일 선택</button>
+                    <button type="button" className="workflow-button" disabled={uploading || isExtracting}>파일 선택</button>
                     <div style={{ marginTop: 14, fontSize: 12.5, color: "var(--color-muted)" }}>
                       어떤 결과가 나오는지 궁금하면{" "}
                       <button type="button" onClick={e => { e.stopPropagation(); openSampleDemo(); }} style={{
@@ -1628,40 +1605,31 @@ export default function Summary() {
                     </div>
                   </div>
                 ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 20 }}>
+                  <div className="workflow-surface workflow-stack">
                     <input
+                      aria-label="자료 이름"
                       value={textMaterialTitle}
                       disabled={uploading || isExtracting}
                       onChange={e => setTextMaterialTitle(e.target.value)}
                       placeholder="자료 이름 (예: 3주차 강의 노트)"
-                      style={{ padding: "12px 13px", borderRadius: 10, border: `1px solid ${BORDER_COLOR}`, fontSize: 13, outline: "none" }}
                     />
                     <textarea
+                      aria-label="자료 내용"
                       value={textMaterialContent}
                       disabled={uploading || isExtracting}
                       onChange={e => setTextMaterialContent(e.target.value)}
                       placeholder="강의 스크립트나 노트를 붙여넣어 주세요..."
                       rows={8}
-                      style={{ padding: 13, borderRadius: 10, border: `1px solid ${BORDER_COLOR}`, fontSize: 13, lineHeight: 1.6, resize: "vertical", outline: "none", fontFamily: "inherit" }}
+                      style={{ resize: "vertical" }}
                     />
-                    <button
-                      type="button"
-                      onClick={handleAddTextMaterial}
-                      disabled={uploading || isExtracting || !textMaterialTitle.trim() || !textMaterialContent.trim()}
-                      style={{
-                        padding: "11px 0",
-                        borderRadius: 10,
-                        border: "none",
-                        background: textMaterialTitle.trim() && textMaterialContent.trim() ? PINK : "var(--color-border-soft)",
-                        color: "var(--color-on-brand)",
-                        fontSize: 13,
-                        fontWeight: 800,
-                        cursor: textMaterialTitle.trim() && textMaterialContent.trim() ? "pointer" : "default",
-                      }}
-                    >
-                      자료로 추가
-                    </button>
                   </div>
+                )}
+                <UploadPreparation value={autoPreparationKinds} disabled={uploading || isExtracting} onChange={setAutoPreparationKinds} />
+                {inputMode === "text" && (
+                  <button type="button" className="workflow-button" onClick={handleAddTextMaterial}
+                    disabled={uploading || isExtracting || !textMaterialTitle.trim() || !textMaterialContent.trim()}>
+                    자료로 추가
+                  </button>
                 )}
 
                 <style>{`@keyframes spin { to { transform: rotate(360deg); }}`}</style>
@@ -1684,10 +1652,10 @@ export default function Summary() {
                   </div>
                 )}
                 {extractError && (
-                  <div style={{ padding: "8px 0", fontSize: 12, color: "var(--color-danger)" }}>
-                    분석 실패: {extractError}
-                  </div>
+                  <p className="workflow-field-error" role="alert">{extractError}</p>
                 )}
+                {preparationNotice && <p className="upload-preparation-notice" role="status">{preparationNotice}</p>}
+                {preparationStatus.error && materials.length > 0 && <p className="workflow-field-error" role="status">{preparationStatus.error}</p>}
 
                 {uploadStatuses.length > 0 && (
                   <div style={{ marginBottom: 18 }}>
@@ -1785,7 +1753,7 @@ export default function Summary() {
 
                 {materials.length > 0 && (
                   <div style={{
-                    padding: "4px 0", fontSize: 13, color: "var(--color-text-secondary)",
+                    padding: "16px 0 4px", borderTop: "1px solid var(--color-border-soft)", fontSize: 13, color: "var(--color-text-secondary)",
                     marginBottom: 14, fontWeight: 500,
                   }}>
                     저장된 강의자료 {materials.length}개 중 {selectedMaterials.length}개가 요약에 반영됩니다
@@ -1794,7 +1762,7 @@ export default function Summary() {
 
                 {materials.length > 0 && (
                   <div>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
                       <h4 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: "var(--color-text)" }}>
                         강의자료 선택
                       </h4>
@@ -1820,39 +1788,24 @@ export default function Summary() {
                     {materials.map(material => {
                       const isSelected = selectedMaterialIds.includes(material.id);
                       const materialSummaryCount = summaries.filter(summary => summary.materialIds?.includes(material.id)).length;
+                      const status = preparationStatus.statuses.get(material.id);
+                      const statusLabel = preparationStatusLabel(status);
                       return (
-                      <div
-                        key={material.id}
-                        className={isSelected ? undefined : "tongkk-hover-row"}
-                        onClick={() => setSelectedMaterialIds(prev =>
-                          prev.includes(material.id)
-                            ? prev.filter(id => id !== material.id)
-                            : [...prev, material.id]
-                        )}
-                        style={{
-                          display: "flex", alignItems: "center", gap: 12, padding: "10px 12px",
-                          background: isSelected ? "var(--color-muted-surface)" : "var(--color-card)",
-                          border: "1px solid var(--color-border-soft)",
-                          borderRadius: 10, marginBottom: 8, cursor: "pointer",
-                          transition: "background 0.15s, border-color 0.15s",
-                        }}>
-                        <div style={{
-                          width: 16, height: 16, borderRadius: "50%", flexShrink: 0,
-                          background: isSelected ? PINK : "transparent",
-                          border: isSelected ? `2px solid ${PINK}` : "2px solid var(--color-muted)",
-                          transition: "all 0.15s",
-                          display: "flex", alignItems: "center", justifyContent: "center",
-                        }}>
-                          {isSelected && <span style={{ color: "var(--color-on-brand)", fontSize: 10, lineHeight: 1, fontWeight: 800 }}>✓</span>}
-                        </div>
-                        <FileIcon type={material.type} />
-                        <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: 14, fontWeight: 600, color: "var(--color-text-strong)" }}>{material.name}</span>
-                        {preparationStatusLabel(preparationStatus.statuses.get(material.id)) && <button type="button" className="workflow-badge" onClick={e => {
+                      <div key={material.id} className="summary-material-row">
+                        <label>
+                          <input type="checkbox" className="tongkk-checkbox" checked={isSelected}
+                            onChange={() => setSelectedMaterialIds(prev => prev.includes(material.id)
+                              ? prev.filter(id => id !== material.id)
+                              : [...prev, material.id])} />
+                          <FileIcon type={material.type} />
+                          <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: 14, fontWeight: 600, color: "var(--color-text-strong)" }}>{material.name}</span>
+                        </label>
+                        {statusLabel && <button type="button" className="workflow-badge" data-state={status?.failed ? "failed" : undefined} onClick={e => {
                           e.stopPropagation(); setActiveMaterial(material); setSelectedMaterialIds([material.id]);
                           setMaterialDetailInitialTab('original'); setMaterialDetailTutorQuestion('');
                           setMaterialDetailReviewContext(''); setMaterialDetailReviewTitle('');
                           setMaterialDetailBackToList(true); setView('materialDetail');
-                        }} title="자동 준비 결과 확인">{preparationStatusLabel(preparationStatus.statuses.get(material.id))} →</button>}
+                        }} title="자동 준비 결과 확인">{statusLabel} →</button>}
                         {materialSummaryCount > 0 && (
                           <button
                             type="button"
@@ -1912,8 +1865,7 @@ export default function Summary() {
                         <button
                           type="button"
                           onClick={e => { e.stopPropagation(); requestDeleteMaterial(material); }}
-                          onMouseEnter={e => { e.currentTarget.style.color = "var(--color-danger)"; }}
-                          onMouseLeave={e => { e.currentTarget.style.color = "var(--color-muted)"; }}
+                          className="tongkk-icon-btn danger"
                           aria-label={`${material.name} 삭제`}
                           title="자료 삭제"
                           style={{
@@ -1947,8 +1899,8 @@ export default function Summary() {
               </Card>
 
               {searched && (
-                <Card style={{ padding: 24, marginTop: 16 }}>
-                  <h3 style={{ margin: "0 0 16px", fontSize: 16, fontWeight: 700, color: "var(--color-text-strong)" }}>요약 설정</h3>
+                <Card style={{ padding: "var(--ui-panel-padding)", marginTop: 20 }}>
+                  <h3 style={{ margin: "0 0 16px", fontSize: 18, fontWeight: 700, color: "var(--color-text-strong)" }}>요약 설정</h3>
 
                   <label style={{ fontSize: 13, fontWeight: 600, color: "var(--color-muted)", marginBottom: 8, display: "block" }}>요약 종류</label>
                   <div className="option-grid-4" style={{ marginBottom: 20 }}>
@@ -1960,67 +1912,37 @@ export default function Summary() {
                     ] as const).map(t => {
                       const active = templatePicked && summaryTemplate === t.key;
                       return (
-                        <button key={t.key} type="button"
+                        <button key={t.key} type="button" aria-pressed={active}
                           onClick={() => { if (active) { setTemplatePicked(false); } else { setSummaryTemplate(t.key); setTemplatePicked(true); } }}
                           onMouseEnter={e => { if (!active) e.currentTarget.style.background = "var(--color-muted-surface)"; }}
                           onMouseLeave={e => { if (!active) e.currentTarget.style.background = "var(--color-card)"; }}
                           style={{
                           display: "flex", flexDirection: "column", alignItems: "center", gap: 5,
                           padding: "12px 8px", borderRadius: 10,
-                          border: active ? "1px solid color-mix(in srgb, var(--color-pink) 45%, transparent)" : "1px solid var(--color-border-soft)",
+                          border: active ? "1px solid var(--color-pink-deep)" : "1px solid var(--color-border-soft)",
                           background: active ? "var(--color-tint-pink)" : "var(--color-card)",
                           cursor: "pointer", transition: "background 0.15s",
                         }}>
-                          <span style={{ display: "flex", color: active ? PINK : "var(--color-muted)" }}>{summaryTypeIcon(t.key, 20)}</span>
-                          <span style={{ fontSize: 14, fontWeight: active ? 800 : 700, color: active ? PINK : "var(--color-text-strong)" }}>{t.name}</span>
+                          <span style={{ display: "flex", color: active ? "var(--color-pink-deep)" : "var(--color-muted)" }}>{summaryTypeIcon(t.key, 20)}</span>
+                          <span style={{ fontSize: 14, fontWeight: active ? 800 : 700, color: active ? "var(--color-pink-deep)" : "var(--color-text-strong)" }}>{t.name}</span>
                           <span style={{ fontSize: 11.5, lineHeight: 1.4, textAlign: "center", color: "var(--color-text-secondary)" }}>{t.desc}</span>
                         </button>
                       );
                     })}
                   </div>
 
-                  <label style={{ fontSize: 13, fontWeight: 600, color: "var(--color-muted)", marginBottom: 8, display: "block" }}>
-                    반영할 페이지 <span style={{ fontWeight: 500 }}>(선택 · 비우면 전체)</span>
-                  </label>
-                  {selectedHasPageMarkers ? (
-                    <input
-                      value={summaryPageRange}
-                      onChange={e => setSummaryPageRange(e.target.value)}
-                      placeholder={summaryPageHint ? `예: 1-5, 8  (${summaryPageHint})` : "예: 1-5, 8"}
-                      style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", borderRadius: 10, border: "1px solid var(--color-border-soft)", fontSize: 14, color: "var(--color-text-strong)", marginBottom: 16 }}
-                    />
-                  ) : (
-                    <div style={{ padding: "10px 12px", borderRadius: 10, background: MUTED_SURFACE, fontSize: 12.5, lineHeight: 1.6, color: "var(--color-text-secondary)", marginBottom: 16 }}>
-                      {selectedMaterials.length > 0
-                        ? "페이지 정보가 없습니다. 파일을 다시 업로드해 주세요."
-                        : "자료를 선택해 페이지 범위를 지정해 주세요."}
-                    </div>
-                  )}
-
-                  <label style={{ fontSize: 13, fontWeight: 600, color: "var(--color-muted)", marginBottom: 8, display: "block" }}>
-                    집중할 내용 <span style={{ fontWeight: 500 }}>(선택)</span>
-                  </label>
-                  <textarea
-                    value={summaryFocusPrompt}
-                    onChange={e => setSummaryFocusPrompt(e.target.value)}
-                    placeholder="예: 시험에 나올 핵심 정의와 공식 위주로 정리해줘"
-                    rows={2}
-                    style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", borderRadius: 10, border: "1px solid var(--color-border-soft)", fontSize: 14, color: "var(--color-text-strong)", resize: "vertical", fontFamily: "inherit", lineHeight: 1.6 }}
-                  />
+                  <SummaryRangeSettings pageRange={summaryPageRange} onRange={setSummaryPageRange}
+                    focusPrompt={summaryFocusPrompt} onFocus={setSummaryFocusPrompt} pageHint={summaryPageHint}
+                    error={summaryRangeError} disabledHint={selectedHasPageMarkers ? undefined : selectedMaterials.length
+                      ? "페이지 정보가 없는 자료는 전체를 요약해요." : "자료를 선택해 페이지 범위를 지정해 주세요."} />
                 </Card>
               )}
 
               {searched && (
-                <button type="button"
+                <button type="button" className="workflow-button workflow-primary"
                   onClick={handleGenerateFromSettings}
-                  disabled={!selectedMarkdown || isExtracting || isSummarizing || !templatePicked}
-                  style={{
-                    width: "100%", padding: "14px 0", borderRadius: 12, border: "none", marginTop: 16,
-                    background: selectedMarkdown && !isExtracting && !isSummarizing && templatePicked ? PINK : "var(--color-border-soft)",
-                    color: selectedMarkdown && !isExtracting && !isSummarizing && templatePicked ? "var(--color-on-brand)" : "var(--color-muted)",
-                    fontSize: 16, fontWeight: 700,
-                    cursor: selectedMarkdown && !isExtracting && !isSummarizing && templatePicked ? "pointer" : "not-allowed",
-                  }}
+                  disabled={!selectedMarkdown || isExtracting || isSummarizing || !templatePicked || Boolean(summaryRangeError)}
+                  style={{ width: "100%", marginTop: 16 }}
                 >
                   {isExtracting ? "자료 분석 중..." : isSummarizing ? "요약 생성 중..." : !templatePicked ? "요약 종류를 선택해 주세요" : "요약 생성하기"}
                 </button>
