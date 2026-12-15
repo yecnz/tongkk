@@ -7,6 +7,7 @@ import { fetchCourses, type CourseRecord } from '../../services/courses';
 import { loadCourseMaterialsFromServer, type CourseMaterial } from '../../services/materials';
 import { learningRequest, type LearningSession as Session, type Scopes } from '../../services/learningSessions';
 import SelectField from '../../components/SelectField';
+import { PageRangeField } from '../../components/PageRangeField';
 import LearningResume from './LearningResume';
 import LearningLink from './LearningLink';
 import { useLearningNavigation } from './navigation';
@@ -103,15 +104,14 @@ export default function LearningSetup() {
   }
 
   return <>
-    <div className="learning-page-title">
-      <p className="learning-eyebrow">기억 · 설명 · 확인</p>
+    <div className="workflow-page-heading">
       <h1>설명 학습</h1>
-      <p className="learning-intro">자료를 고르고 학습을 시작해 주세요.</p>
+      <p className="workflow-muted">기억나는 내용을 내 말로 설명하고, 놓친 부분을 확인해요.</p>
     </div>
     <div className="learning-grid learning-setup" aria-label="학습 설정">
       <Card className="learning-card" role="region" aria-labelledby="learning-material-title">
         <div className="learning-section-heading"><div><h2 id="learning-material-title">학습 자료</h2>
-          <p className="learning-caption">과목·자료와 범위를 선택해 주세요.</p></div><span className="learning-badge">자료 선택</span></div>
+          <p className="learning-caption">과목과 자료를 고르면 학습 범위를 지정할 수 있어요.</p></div></div>
         <div className="learning-fields">
           <SelectField label="과목" value={course} placeholder="과목 선택" options={courses.map(c => ({ value: c.name, label: c.name }))}
             disabled={settingsDisabled || coursesLoading || !courses.length} onChange={value => { setCourse(value); setMaterial(''); setRange(''); setError(''); }} />
@@ -119,31 +119,26 @@ export default function LearningSetup() {
             disabled={settingsDisabled || materialsLoading || !course || !materials.length} onChange={value => { setMaterial(value); setRange(''); }} />
         </div>
         {loading && <p className="learning-caption" role="status">{coursesLoading ? '과목을 불러오는 중…' : materialsLoading ? '자료를 불러오는 중…' : '학습 범위를 불러오는 중…'}</p>}
-        {!loading && !error && !courses.length && <div className="learning-empty"><strong>등록된 과목이 없습니다.</strong>
-          <p>과목과 자료를 추가해 학습을 시작해 주세요.</p><LearningLink to="/" className="learning-button">과목 추가하러 가기 →</LearningLink></div>}
-        {!loading && !error && course && !materials.length && <div className="learning-empty"><strong>등록된 자료가 없습니다.</strong>
-          <p>자료를 올리고 학습 범위를 선택해 주세요.</p>
-          <LearningLink to={`/summary?${new URLSearchParams({ course, view: 'upload' })}`} className="learning-button">자료 올리기 →</LearningLink></div>}
+        {!loading && !error && !courses.length && <div className="workflow-empty"><strong>등록된 과목이 없습니다.</strong>
+          <p className="workflow-muted">과목과 자료를 추가해 학습을 시작해 주세요.</p><LearningLink to="/" className="workflow-button workflow-primary">과목 추가하러 가기 →</LearningLink></div>}
+        {!loading && !error && course && !materials.length && <div className="workflow-empty"><strong>등록된 자료가 없습니다.</strong>
+          <p className="workflow-muted">자료를 올리고 학습 범위를 선택해 주세요.</p>
+          <LearningLink to={`/summary?${new URLSearchParams({ course, view: 'upload' })}`} className="workflow-button workflow-primary">자료 올리기 →</LearningLink></div>}
         {scopes && <>
           <div className="learning-range-field">
-            <label htmlFor="learning-scope-range">{pageNumbers.length ? '페이지 범위' : '원문 구간 범위'}</label>
-            <input id="learning-scope-range" type="text" value={range} placeholder="전체 또는 1-5, 8, 10-12"
-              maxLength={MAX_LEARNING_SCOPE_INPUT} disabled={settingsDisabled} autoComplete="off" spellCheck={false}
-              aria-invalid={Boolean(selection?.error)} aria-describedby={`learning-scope-hint learning-scope-count${selection?.error ? ' learning-scope-error' : ''}`}
-              onChange={event => { setRange(event.target.value); setError(''); }} />
-            <p id="learning-scope-hint" className="learning-caption">{pageNumbers.length
-              ? `${pageNumbers.length}페이지 · 입력 가능: ${formatLearningNumbers(pageNumbers)}. 공란이나 ‘전체’는 자료 전체예요.`
-              : `페이지 정보가 없는 자료예요. 원문 구간 1-${scopes.units.length}을 입력하거나 공란으로 전체를 선택하세요.`}</p>
+            <PageRangeField idPrefix="learning-scope" label={pageNumbers.length ? '페이지 범위' : '원문 구간 범위'}
+              value={range} onChange={value => { setRange(value); setError(''); }}
+              maxLength={MAX_LEARNING_SCOPE_INPUT} disabled={settingsDisabled} error={selection?.error}
+              describedBy="learning-scope-count" hint={pageNumbers.length
+                ? `${pageNumbers.length}페이지 · 입력 가능: ${formatLearningNumbers(pageNumbers)}. 공란이나 ‘전체’는 자료 전체예요.`
+                : `페이지 정보가 없는 자료예요. 원문 구간 1-${scopes.units.length}을 입력하거나 공란으로 전체를 선택하세요.`} />
             <div id="learning-scope-count" className="learning-scope-heading"><span>선택한 원문 {(selection?.chars || 0).toLocaleString()} / {scopes.max_chars.toLocaleString()}자</span>
               <button type="button" className="learning-text-button" disabled={settingsDisabled || !range} onClick={() => { setRange(''); setError(''); }}>전체 선택</button></div>
           </div>
           {!pageNumbers.length && scopes.units.length > 0 && <details className="learning-unit-reference"><summary>원문 구간 번호 보기</summary>
             <ol>{scopes.units.map(unit => <li key={unit.id}>{unit.label}<small>{unit.chars.toLocaleString()}자</small></li>)}</ol>
           </details>}
-          {selection?.error && <div id="learning-scope-error" className="learning-notice learning-error" role="alert">{selection.error}</div>}
         </>}
-        {!scopes && !loading && courses.length > 0 && (!course || materials.length > 0) && <div className="learning-empty"><span className="learning-empty-symbol" aria-hidden="true">↗</span>
-          <p>자료를 선택해 학습 범위를 확인해 주세요.</p></div>}
       </Card>
       <Card className="learning-card learning-settings" role="region" aria-labelledby="learning-settings-title">
         <h2 id="learning-settings-title">이번 학습 설정</h2>
@@ -177,7 +172,7 @@ export default function LearningSetup() {
         <div className="learning-setup-summary"><span>{scopeSummary}</span><strong>목표 {minutes}분 · 최대 {count}개 개념</strong></div>
         {error && <div className="learning-notice learning-error" role="alert">{error}</div>}
         <button type="button" className="primary learning-full-button" disabled={busy || loading || !scopes || (!pending.current && !selection?.scope)} onClick={() => { void start(); }}>
-          {busy ? '학습을 여는 중…' : pending.current ? '이전 요청 결과 확인' : '학습 시작'}</button>
+          {busy ? '학습을 여는 중…' : pending.current ? '이전 요청 결과 확인' : '학습 시작하기'}</button>
       </Card>
     </div>
     <LearningResume variant="page" /><LearningHistory /><ReviewOverview variant="all" />

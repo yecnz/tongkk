@@ -1,4 +1,4 @@
-.learning-resume { padding: 22px; margin-bottom: 20px; min-width: 0; }
+.learning-resume { padding: var(--ui-panel-padding); margin-bottom: var(--ui-panel-gap); min-width: 0; }
 .learning-resume-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .learning-resume h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--color-text-strong); }
 .learning-resume-heading p, .learning-resume-message { margin: 8px 0 0; font-size: 13px; line-height: 1.7; color: var(--color-text-secondary); }
@@ -16,6 +16,5 @@
 .learning-resume-error button { margin-left: 10px; border: 1px solid var(--color-border); border-radius: 10px; padding: 8px 12px; background: var(--color-card); color: var(--color-text); cursor: pointer; font: inherit; }
 .learning-resume a:focus-visible, .learning-resume button:focus-visible { outline: 2px solid var(--color-cyan); outline-offset: 3px; }
 @media (max-width: 480px) {
-  .learning-resume { padding: 18px; }
   .learning-resume-list a { flex-wrap: wrap; gap: 8px; }
 }

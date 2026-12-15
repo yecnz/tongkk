@@ -65,7 +65,7 @@
 .learning-page-title { margin-bottom: 24px; }
 .learning-page-title h1:focus { outline: none; }
 .learning-page-title h1 { scroll-margin-top: 20px; }
-.learning-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: start; gap: 24px; margin-bottom: 24px; }
+.learning-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: start; gap: var(--ui-panel-gap); margin-bottom: var(--ui-panel-gap); }
 .learning-aside { display: grid; gap: 20px; min-width: 0; }
 .learning-section-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .learning-section-heading h2, .learning-section-heading h3 { margin: 0; }
@@ -74,10 +74,6 @@
 .learning-badge { display: inline-flex; flex-shrink: 0; padding: 5px 9px; border-radius: 999px; background: var(--color-tint-cyan); color: var(--color-cyan-deep); font-size: 11px; font-weight: 600; }
 .learning-badge.is-pink { background: var(--color-tint-pink); color: var(--color-pink-deep); }
 .learning-full-button { width: 100%; min-height: 44px; }
-.learning-empty { padding: 48px 12px; text-align: center; color: var(--color-text-secondary); font-size: 13px; }
-.learning-empty strong { color: var(--color-text-strong); font-size: 15px; }
-.learning-empty p { margin: 12px 0 20px; }
-.learning-empty-symbol { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 14px; background: var(--color-tint-cyan); color: var(--color-cyan-deep); font-size: 22px; }
 .learning-scope-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 24px; font-size: 12px; color: var(--color-text-secondary); }
 .learning-page .learning-text-button { background: transparent; border-color: transparent; padding: 8px 4px; color: var(--color-text-secondary); font-size: 12px; }
 .learning-scope legend { margin-bottom: 6px; }
