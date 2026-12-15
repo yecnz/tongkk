@@ -310,7 +310,7 @@ export const NoticeBanner = ({ messages = [] }: { messages?: NoticeItem[] }) => 
 
 export const Card = ({ children, style, className, ...props }: CardProps) => (
   <div className={["tongkk-card", className].filter(Boolean).join(" ")} style={{
-    background: CARD_BACKGROUND, borderRadius: 18, border: `1px solid ${BORDER_COLOR}`,
+    background: CARD_BACKGROUND, borderRadius: "var(--radius-card)", border: `1px solid ${BORDER_COLOR}`,
     boxShadow: SOFT_SHADOW, ...style
   }} {...props}>{children}</div>
 );

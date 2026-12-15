@@ -86,7 +86,7 @@
   --color-indigo: var(--color-text-secondary);
 
   /* 비색상 토큰 */
-  --radius-card: 18px;
+  --radius-card: 16px;
   /* light-dark()는 <color> 전용이라 그림자 목록 전체를 감싸면 무효(그림자 사라짐).
      라이트 값을 기본으로 두고 다크는 아래 [data-theme="dark"] 블록에서 통째로 덮어쓴다. */
   --shadow-card: 0 10px 28px rgba(0, 0, 0, .045);
@@ -108,6 +108,19 @@
 
 :root {
   color-scheme: light;
+  --ui-panel-padding: 24px;
+  --ui-control-height: 44px;
+  --ui-button-height: 36px;
+  --ui-radius: 10px;
+  --ui-panel-gap: 20px;
+  --ui-title: 24px;
+  --ui-heading: 18px;
+  --ui-body: 14px;
+  --ui-caption: 13px;
+  --ui-meta: 12px;
+}
+@media (max-width: 600px) {
+  :root { --ui-panel-padding: 16px; }
 }
 
 /* ── 전역 스케일 ──
