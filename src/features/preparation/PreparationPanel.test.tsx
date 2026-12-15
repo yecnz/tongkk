@@ -27,9 +27,14 @@ function button(text: string) {
   expect(found, text).toBeTruthy(); return found!;
 }
 async function click(text: string) { await act(async () => button(text).click()); }
+function pageRangeInput() {
+  const label = [...container.querySelectorAll('label')].find(item => item.textContent === '페이지 범위');
+  expect(label?.control).toBeInstanceOf(HTMLInputElement);
+  return label!.control as HTMLInputElement;
+}
 async function range(value: string) {
   await act(async () => {
-    const input = container.querySelector('input:not([type])') as HTMLInputElement;
+    const input = pageRangeInput();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
@@ -58,11 +63,11 @@ it('restores an ambiguous request after reload and retries its exact ID, body an
   });
   await render(); await range('1'); await click('선택한 학습 자료 준비');
   const firstBody = mocks.request.mock.calls.find(call => call[1] === 'POST')![2];
-  expect((container.querySelector('input:not([type])') as HTMLInputElement).disabled).toBe(true);
+  expect(pageRangeInput().disabled).toBe(true);
   expect(localStorage.length).toBe(1);
   await act(async () => root.unmount()); root = createRoot(container);
   mocks.courses.mockResolvedValue([{ id: 'changed-course-id', name: '강의' }]);
-  await render(); expect((container.querySelector('input:not([type])') as HTMLInputElement).value).toBe('1');
+  await render(); expect(pageRangeInput().value).toBe('1');
   await click('이전 준비 요청 결과 확인');
   const posts = mocks.request.mock.calls.filter(call => call[1] === 'POST');
   expect(posts).toHaveLength(2); expect(posts[1][2]).toEqual(firstBody); expect(localStorage.length).toBe(0);
@@ -97,7 +102,7 @@ it.each([[408, true], [422, false]])('keeps only ambiguous HTTP %s requests lock
   mocks.request.mockImplementation((...args) => args[1] === 'POST'
     ? Promise.reject(new WorkflowError('요청 실패', Number(status))) : original(...args));
   await render(); await click('선택한 학습 자료 준비');
-  expect((container.querySelector('input:not([type])') as HTMLInputElement).disabled).toBe(retained);
+  expect(pageRangeInput().disabled).toBe(retained);
   expect(localStorage.length).toBe(retained ? 1 : 0);
   expect(button(retained ? '이전 준비 요청 결과 확인' : '선택한 학습 자료 준비')).toBeTruthy();
 });
@@ -116,7 +121,7 @@ it('explains how to split a long text that has no page markers', async () => {
   mocks.scopes.mockResolvedValue({ ...scopes(), units: [{ id: 'u0', label: '본문', page: null, chars: 13000 }] });
   await render(); expect(button('선택한 학습 자료 준비').disabled).toBe(true);
   expect(container.textContent).toContain('필요한 부분을 별도 자료로');
-  expect((container.querySelector('input:not([type])') as HTMLInputElement).disabled).toBe(true);
+  expect(pageRangeInput().disabled).toBe(true);
 });
 
 it('offers a real retry after scope loading fails', async () => {
