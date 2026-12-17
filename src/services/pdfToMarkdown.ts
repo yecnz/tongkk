@@ -1,5 +1,6 @@
 import { BACKEND_URL, getAuthRequestHeaders, parseApiError } from './backend';
 import { requireSupabaseUser } from './supabase';
+import { fileFingerprint } from './fileFingerprint';
 
 export type ConversionAnalysis = {
   total_pages: number;
@@ -49,11 +50,6 @@ export class PartialConversionError extends Error {
     super(conversionPartialMessage(result));
     this.name = 'PartialConversionError';
   }
-}
-
-async function fingerprint(file: File): Promise<string> {
-  const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function readJob(key: string): string | null {
@@ -173,7 +169,7 @@ export async function convertDocument(file: File, options: ConversionOptions = {
   const owner = (await requireSupabaseUser()).id;
   // 서버도 확장자를 포함해 캐시를 구분한다. 동일 바이트라도 PDF/PPT 등 파서가 다르면 다른 작업이다.
   const suffix = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.')).toLowerCase() : '';
-  const key = `${PENDING_PREFIX}${encodeURIComponent(owner)}:${encodeURIComponent(suffix)}:${await fingerprint(file)}`;
+  const key = `${PENDING_PREFIX}${encodeURIComponent(owner)}:${encodeURIComponent(suffix)}:${await fileFingerprint(file)}`;
   const ongoing = active.get(key);
   if (ongoing) {
     if (options.onProgress) ongoing.listeners.add(options.onProgress);

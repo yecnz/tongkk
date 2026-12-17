@@ -21,10 +21,10 @@ import {
 } from "../services/gpt";
 import { saveWrongAnswerAnalysisToServer } from "../services/wrongAnswerAnalyses";
 import { useAuth } from "../AuthContext";
-import { convertDocument, type ConversionResult, type ConversionSnapshot } from "../services/pdfToMarkdown";
+import type { ConversionResult, ConversionSnapshot } from "../services/pdfToMarkdown";
 import ConversionStatus from "../components/ConversionStatus";
-import { useUploadScope, UploadScopeChangedError, type UploadOperation } from "../components/useUploadScope";
-import { getPdfPageCount } from "../services/pdfPageCount";
+import { useUploadScope } from "../components/useUploadScope";
+import { includeMaterial, isSupportedDocumentFile, selectUpload, uploadDocuments, uploadStatusId } from "../services/documentUpload";
 import { loadSummariesFromServer, type SavedSummary } from "../services/summaries";
 import { loadQuizSetsFromServer, saveQuizSetToServer, type SavedQuizSet } from "../services/quizSets";
 import {
@@ -38,10 +38,7 @@ import { isShortAnswerCorrect } from "../services/answerMatch";
 import { saveResumePoint } from "../services/dashboardState";
 import { clearQuizDraft, collectQuizAnswers, quizQuestionKey, readQuizDraft, writeQuizDraft, type QuizDraft } from "../services/quizProgress";
 import {
-  getFileMaterialId,
-  appendCourseMaterials,
   loadCourseMaterialsFromServer,
-  uploadCourseMaterialFile,
   type CourseMaterial,
 } from "../services/materials";
 
@@ -68,18 +65,7 @@ const sourceLabels: Record<string, string> = {
   CHEAT_SHEET: "치트시트",
 };
 
-const isSupportedDocumentFile = (file: File) =>
-  ["pdf", "ppt", "pptx", "docx", "txt", "md", "jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff"].includes((file.name.split(".").pop() || "").toLowerCase());
-
-const getDocumentMaterialType = (file: File): CourseMaterial["type"] => {
-  const ext = (file.name.split(".").pop() || "").toLowerCase();
-  if (ext === "pdf") return "pdf";
-  if (["jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff"].includes(ext)) return "img";
-  if (["ppt", "pptx"].includes(ext)) return "ppt";
-  return "file";
-};
-
-type QuizConversionStatus = { file: File; progress?: ConversionSnapshot; partial?: ConversionResult; result?: ConversionResult; error?: string };
+type QuizConversionStatus = { id: string; file: File; progress?: ConversionSnapshot; partial?: ConversionResult; result?: ConversionResult; error?: string };
 
 const formatFileNames = (files: Pick<File, "name">[]) =>
   files.length <= 2 ? files.map(file => file.name).join(", ") : `${files[0].name} 외 ${files.length - 1}개`;
@@ -219,14 +205,16 @@ export default function Quiz() {
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractError, setExtractError] = useState("");
   const [conversionStatuses, setConversionStatuses] = useState<QuizConversionStatus[]>([]);
+  const [materialNotice, setMaterialNotice] = useState("");
   const beginUpload = useUploadScope(user?.id, selectedCourse);
   useLayoutEffect(() => {
+    setMaterials([]);
+    setMaterialNotice("");
     setConversionStatuses([]);
     setUploadedFileName("");
     setIsExtracting(false);
     setExtractError("");
   }, [user?.id, selectedCourse]);
-  const [materialNotice, setMaterialNotice] = useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -599,154 +587,69 @@ export default function Quiz() {
     });
   };
 
-  const updateConversionStatus = (entry: QuizConversionStatus) => setConversionStatuses(previous => [
-    ...previous.filter(item => getFileMaterialId(item.file) !== getFileMaterialId(entry.file)), entry,
-  ]);
-
-  const processFiles = async (fileList: FileList | File[] | null, operation: UploadOperation, retry = false) => {
-    if (!fileList || isExtracting) return;
-    if (!selectedCourse) return;
-
-    const supportedFiles = Array.from(fileList).filter(isSupportedDocumentFile);
-    if (supportedFiles.length === 0) {
-      setMaterialNotice("PDF, PPT/PPTX, DOCX, TXT/MD, 이미지 파일만 업로드할 수 있습니다.");
-      setUploadedFileName("");
-      setExtractError("");
-      return;
-    }
-
-    const existingIds = new Set(materials.map(material => material.id));
-    const existingNames = new Set(materials.map(material => material.name.trim().toLowerCase()));
-    const seenIds = new Set<string>();
-    const seenNames = new Set<string>();
-    const duplicateNames: string[] = [];
-    const duplicateFiles: File[] = [];
-    const newFiles = supportedFiles.filter(file => {
-      const fileId = getFileMaterialId(file);
-      const fileNameKey = file.name.trim().toLowerCase();
-      const isDuplicate = existingIds.has(fileId) || existingNames.has(fileNameKey) || seenIds.has(fileId) || seenNames.has(fileNameKey);
-      seenIds.add(fileId);
-      seenNames.add(fileNameKey);
-      if (isDuplicate) {
-        duplicateNames.push(file.name);
-        duplicateFiles.push(file);
-      }
-      return !isDuplicate;
-    });
-
-    if (duplicateNames.length > 0) {
-      setMaterialNotice(`이미 등록된 파일입니다: ${Array.from(new Set(duplicateNames)).join(", ")}`);
-    } else {
-      setMaterialNotice("");
-    }
-    if (newFiles.length === 0) {
-      let didAttachFile = false;
-      const nextMaterials = [...materials];
-      for (const file of duplicateFiles) {
-        const fileId = getFileMaterialId(file);
-        const fileNameKey = file.name.trim().toLowerCase();
-        const index = nextMaterials.findIndex(material =>
-          material.id === fileId || material.name.trim().toLowerCase() === fileNameKey
-        );
-        if (index < 0 || nextMaterials[index].filePath) continue;
-        try {
-          await operation.assertCurrent();
-          nextMaterials[index] = await uploadCourseMaterialFile(selectedCourse, nextMaterials[index], file, operation.ownerId);
-          await operation.assertCurrent();
-          didAttachFile = true;
-        } catch (err) {
-          if (!operation.isCurrent() || err instanceof UploadScopeChangedError) throw err;
-          setExtractError(err instanceof Error ? `원본 파일 저장 실패: ${err.message}` : "원본 파일 저장 실패");
-        }
-      }
-      if (didAttachFile) {
-        await operation.assertCurrent();
-        const updated = await appendCourseMaterials(selectedCourse, nextMaterials.filter(material => duplicateFiles.some(file => getFileMaterialId(file) === material.id || file.name.trim().toLowerCase() === material.name.trim().toLowerCase())), operation.ownerId);
-        await operation.assertCurrent();
-        setMaterials(updated);
-      }
-      setUploadedFileName("");
-      return;
-    }
-
-    setUploadedFileName(formatFileNames(newFiles));
-    setIsExtracting(true);
-    setExtractError("");
-    const uploadedMaterials: CourseMaterial[] = [];
-    const failedNames: string[] = [];
-
-    try {
-      for (const file of newFiles) {
-        if (!operation.isCurrent()) return;
-        try {
-          updateConversionStatus({ file });
-          const [result, pageCount] = await Promise.all([
-            convertDocument(file, { retry, onProgress: progress => { if (operation.isCurrent()) updateConversionStatus({ file, progress }); } }),
-            getDocumentMaterialType(file) === "pdf" ? getPdfPageCount(file) : Promise.resolve(null),
-          ]);
-          await operation.assertCurrent();
-          if (result.analysis && !result.analysis.complete) {
-            updateConversionStatus({ file, partial: result });
-            continue;
-          }
-          const baseMaterial: CourseMaterial = {
-            id: getFileMaterialId(file),
-            name: file.name,
-            size: file.size,
-            type: getDocumentMaterialType(file),
-            pages: pageCount,
-            slides: null,
-            markdown: result.markdown,
-            updatedAt: Date.now(),
-          };
-          try {
-            await operation.assertCurrent();
-            uploadedMaterials.push(await uploadCourseMaterialFile(selectedCourse, baseMaterial, file, operation.ownerId));
-            await operation.assertCurrent();
-          } catch (err) {
-            if (!operation.isCurrent() || err instanceof UploadScopeChangedError) throw err;
-            uploadedMaterials.push(baseMaterial);
-          }
-          if (result.analysis && (result.analysis.warnings.length || result.analysis.uncertain_pages?.length)) updateConversionStatus({ file, result });
-          else setConversionStatuses(previous => previous.filter(item => getFileMaterialId(item.file) !== getFileMaterialId(file)));
-        } catch (err) {
-          if (!operation.isCurrent() || err instanceof UploadScopeChangedError) throw err;
-          failedNames.push(file.name);
-          updateConversionStatus({ file, error: err instanceof Error ? err.message : "파일 분석에 실패했어요." });
-        }
-      }
-
-      if (uploadedMaterials.length > 0) {
-        await operation.assertCurrent();
-        const nextMaterials = await appendCourseMaterials(selectedCourse, uploadedMaterials, operation.ownerId);
-        await operation.assertCurrent();
-        setMaterials(nextMaterials);
-        setSelectedMaterialIds(prev => Array.from(new Set([...prev, ...uploadedMaterials.map(material => material.id)])));
-        setMaterialSources(prev => ({
-          ...prev,
-          ...Object.fromEntries(uploadedMaterials.map(material => [material.id, "raw" as QuizSource])),
-        }));
-      }
-      if (failedNames.length > 0) {
-        setExtractError(`${failedNames.join(", ")} 변환 실패`);
-      }
-      setUploadedFileName(formatFileNames(uploadedMaterials));
-    } finally {
-      if (operation.isCurrent()) setIsExtracting(false);
-    }
+  const updateConversionStatus = (entry: Omit<QuizConversionStatus, "id">) => {
+    const id = uploadStatusId(entry.file);
+    setConversionStatuses(previous => [...previous.filter(item => item.id !== id), { id, ...entry }]);
   };
 
   const handleFiles = async (fileList: FileList | File[] | null, retry = false) => {
+    if (!fileList || !selectedCourse) return;
     const operation = beginUpload();
     if (!operation) return;
-    try { await processFiles(fileList, operation, retry); }
-    catch (err) {
-      if (!operation.isCurrent()) return;
-      const message = err instanceof Error ? err.message : "자료를 저장하지 못했어요. 다시 시도해 주세요.";
-      setExtractError(message);
-      for (const file of Array.from(fileList || [])) updateConversionStatus({ file, error: message });
+    const uploadedMaterials: CourseMaterial[] = [];
+    const notices: string[] = [];
+    setMaterialNotice("");
+    setExtractError("");
+    setUploadedFileName("");
+    setIsExtracting(true);
+    try {
+      const files = Array.from(fileList).filter(file => {
+        if (isSupportedDocumentFile(file)) return true;
+        notices.push(`${file.name} · 지원하지 않는 형식`);
+        return false;
+      });
+      await uploadDocuments({
+        course: selectedCourse, materials, files, operation, retry,
+        onStep(file, event) {
+          switch (event.state) {
+            case "reading":
+              setUploadedFileName(file.name);
+              return updateConversionStatus({ file });
+            case "progress":
+              return updateConversionStatus({ file, progress: event.progress });
+            case "partial":
+              return updateConversionStatus({ file, partial: event.result });
+            case "failed":
+              return updateConversionStatus({ file, error: event.error });
+          }
+        },
+        onSaved(file, { material, action, warning, result }) {
+          setMaterials(previous => includeMaterial(previous, material));
+          if (action === "added") {
+            uploadedMaterials.push(material);
+            setSelectedMaterialIds(previous => selectUpload(previous, materials, file.name, material));
+            setMaterialSources(previous => ({ ...previous, [material.id]: "raw" }));
+          } else {
+            notices.push(`${material.name} · ${action === "attached" ? "원본 연결 완료" : "이미 등록된 파일"}`);
+          }
+          if (warning) notices.push(`${material.name} · ${warning}`);
+          if (result?.analysis && (result.analysis.warnings.length || result.analysis.uncertain_pages?.length)) {
+            updateConversionStatus({ file, result });
+          } else {
+            setConversionStatuses(previous => previous.filter(item => item.file !== file));
+          }
+        },
+      });
+    } catch (err) {
+      if (operation.isCurrent()) setExtractError(err instanceof Error ? err.message : "자료를 저장하지 못했어요.");
+    } finally {
+      operation.finish();
+      if (operation.isCurrent()) {
+        setMaterialNotice(notices.join(" "));
+        setUploadedFileName(formatFileNames(uploadedMaterials));
+        setIsExtracting(false);
+      }
     }
-    finally { operation.finish(); if (operation.isCurrent()) setIsExtracting(false); }
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -1458,7 +1361,7 @@ export default function Quiz() {
             {!isExtracting && extractError && (
               <span className="workflow-field-error" role="alert">분석 실패: {extractError}</span>
             )}
-            {conversionStatuses.map(entry => <div key={getFileMaterialId(entry.file)} style={{ marginTop: 10, padding: 12, border: '1px solid var(--color-border-soft)', borderRadius: 10 }}>
+            {conversionStatuses.map(entry => <div key={entry.id} style={{ marginTop: 10, padding: 12, border: '1px solid var(--color-border-soft)', borderRadius: 10 }}>
               <ConversionStatus fileName={entry.file.name} progress={entry.progress} partial={entry.partial} result={entry.result} error={entry.error}
                 busy={isExtracting} onRetry={() => void handleFiles([entry.file], true)} />
             </div>)}

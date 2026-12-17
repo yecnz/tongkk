@@ -65,8 +65,6 @@ const getMaterialMimeType = (fileName: string): string | null => {
   return MATERIAL_MIME_BY_EXTENSION[extension] || null;
 };
 
-export const getFileMaterialId = (file: Pick<File, "name" | "size">) => `${file.name}:${file.size}`;
-
 // 여러 자료 합본에는 `<!-- 자료: 이름 -->` 표식을 함께 넣는다. 본문에 흔한 `# 제목` 헤딩과 달리
 // 자료 경계를 기계적으로 구분할 수 있어, 구간 분할 시 둘째 이후 구간에 자료명을 이어 붙이는 데 쓴다.
 export const combineMaterialsMarkdown = (materials: CourseMaterial[]) =>
@@ -345,6 +343,35 @@ export const syncCourseMaterials = async (course: string, materials: CourseMater
 };
 
 export const saveCourseMaterials = syncCourseMaterials;
+
+// 여러 파일을 하나씩 확정한다. 매번 과목 전체 본문을 다시 내려받지 않고, 다른 탭이
+// 먼저 저장한 동일 파일의 본문·이름·기존 학습 기록은 변경하지 않는다.
+export async function saveDocumentMaterial(course: string, material: CourseMaterial, owner: string, attachOnly = false) {
+  const assertOwner = async () => {
+    if ((await requireSupabaseUser()).id !== owner) throw new Error('로그인 계정이 변경되었습니다.');
+  };
+  await assertOwner();
+  const courseId = (await findCourseRecord(course))?.id;
+  if (!courseId) throw new Error('과목을 찾을 수 없습니다.');
+  await assertOwner();
+  const row = { ...toServerMaterial(courseId, material), user_id: owner };
+  const write = attachOnly
+    ? supabase.from('materials').update({ file_path: row.file_path, mime_type: row.mime_type })
+      .eq('course_id', courseId).eq('id', material.id).eq('user_id', owner).is('file_path', null)
+    : supabase.from('materials').upsert(row, { onConflict: 'course_id,id', ignoreDuplicates: true });
+  const { data, error } = await write.select('id').maybeSingle();
+  if (error) throw new Error(formatSupabaseError(error));
+  invalidateMaterialsCache(course);
+  await assertOwner();
+  if (data) return { material, action: attachOnly ? 'attached' as const : 'added' as const };
+  const existing = await supabase.from('materials')
+    .select('id, name, size, type, pages, slides, markdown, file_path, mime_type, updated_at')
+    .eq('course_id', courseId).eq('user_id', owner).eq('id', material.id).maybeSingle();
+  await assertOwner();
+  if (existing.error) throw new Error(formatSupabaseError(existing.error));
+  if (!existing.data) throw new Error('자료가 삭제됐어요. 파일을 다시 선택해 주세요.');
+  return { material: toCourseMaterial(existing.data), action: 'existing' as const };
+}
 
 // 긴 변환 작업이 끝난 뒤에는 업로드한 행만 추가/갱신한다. 작업 시작 당시 목록과 diff해
 // 다른 탭에서 추가한 자료를 삭제하지 않으며, 행의 소유자를 요청 시작 계정으로 고정한다.

@@ -601,12 +601,14 @@ export const MaterialDetailView = ({
       return <PdfViewer url={previewPdfUrl} title={material.name} />;
     }
 
-    // 원본이 없는 이유 구분: 50MB 한도 초과면 그에 맞는 안내, 그 외(원본 저장 기능 추가 전 업로드 등)는 기존 안내.
+    // 구버전 자료는 원본이 없으면 같은 파일인지 검증할 수 없어 별도 자료로 저장한다.
     const originalSize = material.size;
     const noOriginalMessage =
       !material.filePath && originalSize != null && originalSize > MAX_ORIGINAL_FILE_BYTES
         ? `이 자료는 원본이 ${(originalSize / (1024 * 1024)).toFixed(1)}MB로 저장 한도(50MB)를 넘어 원본을 저장하지 않았어요. 텍스트는 저장돼 요약·퀴즈에 그대로 사용할 수 있어요.`
-        : "원본 파일이 없습니다. 같은 파일을 다시 업로드해 연결해 주세요.";
+        : material.id.startsWith("file:")
+          ? "같은 파일을 다시 업로드하면 원본이 연결돼요."
+          : "원본이 없는 이전 자료예요. 파일을 다시 올리면 별도 자료로 저장돼요.";
 
     return (
       <div style={{
@@ -629,7 +631,7 @@ export const MaterialDetailView = ({
           fontWeight: 700,
           lineHeight: 1.55,
         }}>
-          {previewFailure ? `${previewFailure.label}: ${previewError} 아래에 텍스트 추출 결과를 대신 보여드릴게요.` : fileError || (isPresentation || isDocx
+          {previewFailure ? `${previewFailure.label}: ${previewError} 아래에 텍스트 추출 결과를 대신 보여드릴게요.` : fileError || (material.filePath && (isPresentation || isDocx)
             ? (isDocx
               ? "DOCX 원본 미리보기를 준비하지 못했습니다. 서버에 LibreOffice가 설치되어 있으면 PDF 미리보기로 변환해 볼 수 있습니다."
               : isLegacyPpt
