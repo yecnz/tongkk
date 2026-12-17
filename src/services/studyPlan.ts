@@ -36,6 +36,7 @@ export type StudyPlanContext = {
 
 export type StudyPlanDday = {
   id?: string;
+  course?: string;
   type?: 'assignment' | 'event' | 'exam';
   subj: string;
   date: string;
@@ -75,6 +76,7 @@ export async function generateStudyPlan(
     body: JSON.stringify({
       ddays: ddays.map(dday => ({
         id: dday.id,
+        course: dday.course,
         type: dday.type || 'assignment',
         subj: dday.subj,
         date: dday.date,

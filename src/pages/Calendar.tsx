@@ -65,7 +65,7 @@ export default function Calendar() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { requireAuth } = useAuthGate();
-  const { courses } = useCourses();
+  const { courses, courseRecords = [] } = useCourses();
   const page: PageRouteLabel = "학습 캘린더";
   const [sidebar, setSidebar] = useSidebarOpen();
 
@@ -224,17 +224,17 @@ export default function Calendar() {
   const isPaceDoneToday = (timestamp?: number) => timestamp !== undefined && paceDateKey(new Date(timestamp)) === todayStr;
 
   // ── 핸들러 ──
-  const addDday = (type: DdayType, subj: string, date: string) =>
-    setDdays(prev => [...prev, { id: createClientId(), type, subj, date }]);
+  const addDday = (type: DdayType, subj: string, date: string, course?: string) =>
+    setDdays(prev => [...prev, { id: createClientId(), type, subj, date, courseId: courseRecords.find(row => row.name === course)?.id }]);
   const deleteDday = (target: Dday) => setDdays(prev => {
     if (target.id) return prev.filter(item => item.id !== target.id);
     const idx = prev.findIndex(item => item.subj === target.subj && item.date === target.date);
     return idx < 0 ? prev : prev.filter((_, i) => i !== idx);
   });
-  const updateDday = (target: Dday, type: DdayType, subj: string, date: string) =>
+  const updateDday = (target: Dday, type: DdayType, subj: string, date: string, course?: string) =>
     setDdays(prev => prev.map(item => {
       const isTarget = target.id ? item.id === target.id : item.subj === target.subj && item.date === target.date;
-      return isTarget ? { ...item, type, subj, date } : item;
+      return isTarget ? { ...item, type, subj, date, courseId: courseRecords.find(row => row.name === course)?.id } : item;
     }));
   const addPlanForSelected = (text: string) =>
     setPlans(prev => [...prev, { id: createClientId(), text, done: false, date: selectedDate }]);
@@ -272,7 +272,7 @@ export default function Calendar() {
   return (
     <div style={{ background: PAGE_BACKGROUND, minHeight: "100vh", fontFamily: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" }}>
       {sidebar && <Sidebar active={page} onNav={(item) => { navigate(pageRoutes[item]); }} onClose={() => setSidebar(false)} />}
-      {showAddDday && <AddDdayModal initialDate={selectedDate} onClose={() => setShowAddDday(false)} onAdd={addDday} />}
+      {showAddDday && <AddDdayModal courses={courses} initialDate={selectedDate} onClose={() => setShowAddDday(false)} onAdd={addDday} />}
       {showAddPlan && <AddPlanModal onClose={() => setShowAddPlan(false)} onAdd={addPlanForSelected} />}
       {showAddPace && <AddPaceModal courses={courses} ddays={ddays} onClose={() => setShowAddPace(false)} onAdd={addPacePlan} />}
       {editingDday && (
@@ -280,10 +280,12 @@ export default function Calendar() {
           initialDate={editingDday.date}
           initialType={editingDday.type || "assignment"}
           initialSubj={editingDday.subj}
+          courses={courses}
+          initialCourse={courseRecords.find(row => row.id === editingDday.courseId)?.name}
           heading="D-day 수정"
           submitLabel="저장"
           onClose={() => setEditingDday(null)}
-          onAdd={(type, subj, date) => updateDday(editingDday, type, subj, date)}
+          onAdd={(type, subj, date, course) => updateDday(editingDday, type, subj, date, course)}
         />
       )}
       {editingPace && (
@@ -300,7 +302,6 @@ export default function Calendar() {
       <div className="app-container">
         <div style={{ marginBottom: 18 }}>
           <h2 style={{ margin: "0 0 4px", fontSize: 22, fontWeight: 850, color: "var(--color-text-strong)" }}>학습 캘린더</h2>
-          <p style={{ margin: 0, fontSize: 13, color: "var(--color-muted)" }}>학습량·D-day·할 일을 관리하세요.</p>
         </div>
 
         <div className="grid gap-6 items-start lg:grid-cols-[minmax(0,1fr)_360px]">

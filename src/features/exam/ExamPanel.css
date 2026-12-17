@@ -1,0 +1,30 @@
+.exam-panel { margin: var(--ui-panel-gap) 0; min-width: 0; padding: var(--ui-panel-padding); }
+.exam-heading, .exam-action, .exam-selectors, .exam-caption { display: flex; gap: 14px; align-items: center; }
+.exam-heading > div, .exam-action > div { min-width: 0; flex: 1; }
+.exam-panel h2, .exam-panel h3, .exam-panel p, .exam-panel dl, .exam-panel dd { margin: 0; }
+.exam-panel h2, .exam-panel h3 { color: var(--color-text-strong); font-size: var(--ui-heading); line-height: 1.5; overflow-wrap: anywhere; }
+.exam-panel h3 { font-size: 15px; margin-bottom: 4px; }
+.exam-panel p, .exam-panel dt, .exam-caption { font-size: var(--ui-caption); color: var(--color-text-secondary); line-height: 1.6; overflow-wrap: anywhere; }
+.exam-days { font-size: 15px; font-weight: 750; color: var(--color-pink-deep); padding: 8px 12px; background: var(--color-tint-pink); border-radius: var(--ui-radius); }
+.exam-selectors { margin: 18px 0 14px; flex-wrap: wrap; gap: 8px; }
+.exam-selectors > * { max-width: 100%; min-width: 0; }
+.exam-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 16px 0; background: var(--color-muted-surface); border-radius: var(--ui-radius); text-align: center; }
+.exam-metrics > div + div { border-left: 1px solid var(--color-border); }
+.exam-panel dd { margin-top: 4px; font-size: 20px; color: var(--color-text-strong); font-weight: 700; }
+.exam-caption { margin: 6px 0 20px; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.exam-caption button { font: inherit; color: var(--color-cyan-deep); text-decoration: underline; cursor: pointer; }
+.exam-action { text-decoration: none; font-size: var(--ui-body); color: var(--color-text-strong); padding: 12px 0; }
+.exam-action + .exam-action { border-top: 1px solid var(--color-border-soft); }
+.exam-action:last-child { padding-bottom: 0; }
+.exam-action p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+a.exam-action:hover { color: var(--color-cyan-deep); }
+@container (max-width: 540px) {
+  .exam-heading { gap: 8px; }
+  .exam-heading h2 { font-size: 15px; }
+  .exam-heading .workflow-button, .exam-days { padding-inline: 8px; font-size: 13px; }
+  .exam-panel dd { font-size: 17px; }
+  .exam-metrics dt { font-size: 11px; word-break: keep-all; }
+  .exam-selectors > * { width: 100%; }
+  div.exam-action { flex-direction: column; align-items: stretch; gap: 8px; }
+  .exam-action p { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+}

@@ -14,7 +14,7 @@ export const ddayTypeColors: Record<DdayType, { solid: string; soft: string }> =
   exam: { solid: "var(--color-text-secondary)", soft: "var(--color-muted-surface)" },
 };
 
-export type Dday = { id?: string; type?: DdayType; subj: string; date: string };
+export type Dday = { id?: string; type?: DdayType; subj: string; date: string; courseId?: string };
 // AI 계획 항목을 누르면 바로 이동할 학습 행동(딥링크).
 export type PlanAction = "retry_quiz" | "review_wrong" | "review_summary" | "read_material" | "make_quiz";
 export type Plan = {

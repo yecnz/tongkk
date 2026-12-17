@@ -10,6 +10,7 @@ import { useAuth } from "./AuthContext";
 
 type CourseContextValue = {
   courses: string[];
+  courseRecords: readonly CourseRecord[];
   addCourse: (name: string) => void;
   renameCourse: (oldName: string, newName: string) => void;
   deleteCourse: (name: string) => void;
@@ -129,7 +130,7 @@ function UserCourseProvider({ children }: { children: ReactNode }) {
       });
   };
 
-  const value = { courses, addCourse, renameCourse, deleteCourse, isSyncingCourses, hasLoadedCourses, courseSyncError };
+  const value = { courses, courseRecords, addCourse, renameCourse, deleteCourse, isSyncingCourses, hasLoadedCourses, courseSyncError };
 
   return (
     <CourseContext.Provider value={value}>

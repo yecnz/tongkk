@@ -116,6 +116,7 @@ class SubjectiveGradeRequest(BaseModel):
 
 class StudyPlanDday(BaseModel):
     id: str | None = None
+    course: str | None = None
     type: Literal["assignment", "event", "exam"] = "assignment"
     subj: str = Field(min_length=1)
     date: str = Field(min_length=1)

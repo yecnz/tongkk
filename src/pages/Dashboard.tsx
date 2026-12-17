@@ -1,7 +1,12 @@
 import BrandLogo from "../components/BrandLogo";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useStudyChoice } from "../components/studyChoices";
+import { planDestination } from "../features/exam/planDestination";
+import ExamPanel from "../features/exam/ExamPanel";
+import { matchExamCourse } from "../features/exam/examPlan";
+import { learnUrl, loadMaterialProgress, type CourseProgress } from "../services/materialProgress";
 import LegalLinks from "../components/LegalLinks";
 import { PINK, CYAN, PAGE_BACKGROUND, BORDER_COLOR, FEEDBACK_EMAIL, pageRoutes, SidebarIcon, PaperPlaneIcon, Sidebar, Card, NoticeBanner, useSidebarOpen } from "../common";
 import { useCourses } from "../CourseContext";
@@ -200,6 +205,17 @@ const CourseDetailModal = ({
   const [materials, setMaterials] = useState<CourseMaterial[]>([]);
   const [summaries, setSummaries] = useState<SavedSummary[]>([]);
   const [quizSets, setQuizSets] = useState<SavedQuizSet[]>([]);
+  const [progress, setProgress] = useState<CourseProgress | null>(null);
+  const [progressError, setProgressError] = useState(false);
+  const [retryProgress, setRetryProgress] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setProgressError(false);
+    loadMaterialProgress(course, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setProgress(value); })
+      .catch(() => { if (!controller.signal.aborted) setProgressError(true); });
+    return () => controller.abort();
+  }, [course, retryProgress]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   // 자료 삭제 확인 모달 대상과 진행·오류 상태. 요약 페이지와 같은 모달을 공유한다.
@@ -288,7 +304,7 @@ const CourseDetailModal = ({
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 20, overflowWrap: "anywhere" }}>
           <div>
             <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 850, color: "var(--color-text-strong)" }}>{course}</h2>
-            <p style={{ margin: 0, fontSize: 13, color: "var(--color-muted)" }}>자료를 선택하거나 요약·퀴즈를 만드세요.</p>
+            {progress?.limited && <p className="workflow-meta">설명 학습은 최근 300회 기준</p>}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
             {materials.length > 0 && <button type="button" className="workflow-button" onClick={onGoSummary} aria-label="강의 자료 추가">+ 자료 추가</button>}
@@ -296,7 +312,8 @@ const CourseDetailModal = ({
           </div>
         </div>
 
-        <div className="course-materials">
+        {progressError && <p className="workflow-meta" role="status">설명 학습 상태를 불러오지 못했어요. <button type="button" onClick={() => setRetryProgress(n => n + 1)}>다시 시도</button></p>}
+        <div className="course-materials" data-scroll-list="course-materials">
           {error ? <p className="workflow-field-error" role="alert">{error}</p>
           : loading ? <p className="workflow-muted" role="status">강의자료를 불러오는 중…</p>
           : !materials.length ? (
@@ -306,50 +323,22 @@ const CourseDetailModal = ({
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
-              {materials.map((material, index) => {
+              {materials.map(material => {
                 const summaryCount = summaryCountFor(material.id);
                 const quizCount = quizCountFor(material.id);
+                const learning = progress?.materials.find(row => row.material_id === material.id);
+                const status = learning?.resume_id ? "이어서" : learning?.completed ? `${learning.completed}회 완료` : progress && !progress.limited ? "시작" : "열기";
                 return (
-                  <div
-                    key={material.id}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 10,
-                      borderBottom: index < materials.length - 1 ? "1px solid var(--color-border-soft)" : "none",
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className="tongkk-hover-row course-material-link"
-                      onClick={() => onOpenMaterial(material, summaryCount > 0 ? "summary" : "original")}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        padding: "14px 0",
-                        border: "none",
-                        background: "none",
-                        cursor: "pointer",
-                        textAlign: "left",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 12,
-                      }}
-                    >
-                      <span style={{ minWidth: 0, display: "flex", alignItems: "baseline", gap: 8 }}>
-                        <span style={{ minWidth: 0, fontSize: 15, fontWeight: 800, color: "var(--color-text-strong)", lineHeight: 1.45, wordBreak: "break-word" }}>
-                          {material.name}
-                        </span>
-                        <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 600, color: "var(--color-muted)" }}>
-                          {materialMeta(material)}
-                        </span>
-                      </span>
-                      <span style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 10, fontSize: 12, fontWeight: 800 }}>
-                        <span className="tongkk-count-link" onClick={e => { e.stopPropagation(); onOpenMaterial(material, "summary"); }} style={{ color: summaryCount > 0 ? "var(--color-pink-deep)" : "var(--color-muted)", cursor: "pointer" }}>요약 {summaryCount}</span>
-                        <span className="tongkk-count-link" onClick={e => { e.stopPropagation(); onOpenMaterial(material, "quiz"); }} style={{ color: quizCount > 0 ? "var(--color-cyan-deep)" : "var(--color-muted)", cursor: "pointer" }}>퀴즈 {quizCount}</span>
-                      </span>
+                  <div key={material.id} className="course-material-row">
+                    <button type="button" className="course-material-title"
+                      onClick={() => onOpenMaterial(material, summaryCount > 0 ? "summary" : "original")}>
+                      <strong>{material.name}</strong><small>{materialMeta(material)}</small>
                     </button>
+                    <div className="course-material-links">
+                      <button type="button" onClick={() => onOpenMaterial(material, "summary")} aria-label={`${material.name} 요약 ${summaryCount}개`}>요약 {summaryCount}</button>
+                      <button type="button" onClick={() => onOpenMaterial(material, "quiz")} aria-label={`${material.name} 퀴즈 ${quizCount}개`}>퀴즈 {quizCount}</button>
+                      <Link to={learnUrl(course, material.id, learning?.resume_id)} aria-label={`${material.name} 설명 학습 ${status}`}>설명 학습 {status}</Link>
+                    </div>
                     <DeleteButton label={`${material.name} 삭제`} onClick={() => requestDelete(material)} />
                   </div>
                 );
@@ -527,7 +516,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { requireAuth } = useAuthGate();
-  const { courses, addCourse, renameCourse, deleteCourse, hasLoadedCourses } = useCourses();
+  const { courses, courseRecords = [], addCourse, renameCourse, deleteCourse, hasLoadedCourses } = useCourses();
   const { showToast } = useToast();
   const { ready: readyTutorial } = useTutorial();
   const { openSampleDemo } = useSampleDemo();
@@ -547,7 +536,7 @@ export default function Dashboard() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [dashboardStateLoaded, setDashboardStateLoaded] = useState(false);
   const [showAddCourse, setShowAddCourse] = useState(false);
-  const [showAddDday, setShowAddDday] = useState(false);
+  const [addingDday, setAddingDday] = useState<DdayType | null>(null);
   const [showAllDdays, setShowAllDdays] = useState(false);
   const [showAddPlan, setShowAddPlan] = useState(false);
   const [showStudyPlanOptions, setShowStudyPlanOptions] = useState(false);
@@ -571,7 +560,7 @@ export default function Dashboard() {
   const [openCourseMenu, setOpenCourseMenu] = useState<string | null>(null);
   const [renamingCourse, setRenamingCourse] = useState<string | null>(null);
   const [deletingCourse, setDeletingCourse] = useState<string | null>(null);
-  const [detailCourse, setDetailCourse] = useState<string | null>(null);
+  const [detailCourse, setDetailCourse] = useStudyChoice<string | null>('course-detail', null);
   const [detailSection, setDetailSection] = useState<CourseDetailSection | undefined>(undefined);
   const [courseStats, setCourseStats] = useState<Record<string, CourseStats>>({});
   // "자료 복습하기" 클릭 후 요약 목록 조회 중 중복 클릭 방지.
@@ -821,13 +810,11 @@ export default function Dashboard() {
     return [...ddaySources, ...reviewSources].map(source => source.key);
   };
 
-  // 진단 퀴즈 대상 과목: 선택한 시험 D-day와 이름이 닿는 과목 → 자료 있는 과목 → 첫 과목 순.
+  // 시험 대비 화면과 동일한 과목을 우선한다.
   const diagnosticCourse = (() => {
     const examDday = selectedPlanSources.find(source => source.kind === "exam")?.dday;
-    const fromExam = examDday
-      ? courses.find(course => examDday.subj.includes(course) || course.includes(examDday.subj))
-      : undefined;
-    return fromExam ?? courses.find(course => (courseStats[course]?.materials ?? 0) > 0) ?? courses[0];
+    const fromExam = examDday && matchExamCourse(examDday, courseRecords, pacePlans);
+    return fromExam || courses.find(course => (courseStats[course]?.materials ?? 0) > 0) || courses[0];
   })();
 
   const openPlanSourcePicker = (mode: StudyPlanMode) => {
@@ -850,7 +837,8 @@ export default function Dashboard() {
     try {
       const selectedDdays = selectedPlanSources
         .map(source => source.dday)
-        .filter((dday): dday is Dday => Boolean(dday));
+        .filter((dday): dday is Dday => Boolean(dday))
+        .map(dday => ({ ...dday, course: dday.type === 'exam' ? matchExamCourse(dday, courseRecords, pacePlans) || undefined : undefined }));
       // 이월은 토글 하나로 전부 반영(너무 많으면 최근 8개까지만).
       const carryoverToSend = includeCarryover ? incompletePlans.slice(0, 8) : [];
       const selectedReviews = selectedPlanSources
@@ -907,7 +895,7 @@ export default function Dashboard() {
           sourceType: item.sourceType,
           origin: "ai" as const,
           action: item.action ?? undefined,
-          course: item.course ?? undefined,
+          course: (item.sourceId && selectedDdays.find(dday => dday.id === item.sourceId)?.course) || item.course || undefined,
           // 시험 분산 배치: 오늘(0)은 date 없이(레거시 호환), 이후 날짜는 캘린더에 깔린다.
           date: item.dayOffset > 0 ? paceDateKey(new Date(Date.now() + item.dayOffset * 86400000)) : undefined,
         })),
@@ -934,20 +922,26 @@ export default function Dashboard() {
     return courses.find(course => course === name)
       ?? courses.find(course => course.includes(name) || name.includes(course));
   };
-  const openPlanAction = (plan: Plan) => {
-    if (!plan.action) return;
+  const planRequest = useRef(0);
+  const [openingPlan, setOpeningPlan] = useState(false);
+  useEffect(() => () => { planRequest.current++; }, [user?.id]);
+
+  const openPlanAction = async (plan: Plan) => {
+    if (!plan.action || openingPlan) return;
     const course = resolvePlanCourse(plan.course);
-    if (plan.action === "review_wrong") {
-      navigate(learningTargetUrl({ kind: "wrong", course }));
-      return;
+    if (!course && plan.action !== "review_wrong") return;
+    const request = ++planRequest.current;
+    setOpeningPlan(true);
+    try {
+      const target = await planDestination(plan.action, course || "", {
+        summaries: loadSummariesFromServer, quizzes: loadQuizSetsFromServer, materials: loadCourseMaterialsFromServer,
+      });
+      if (planRequest.current === request) navigate(target.to, { state: target.state });
+    } catch {
+      if (planRequest.current === request) showToast("계획에 연결된 자료를 불러오지 못했어요. 다시 시도해 주세요.", "error");
+    } finally {
+      if (planRequest.current === request) setOpeningPlan(false);
     }
-    // 퀴즈/요약 페이지는 과목 핸드오프 없이 진입하면 대시보드로 돌아오므로 과목이 풀릴 때만 이동.
-    if (!course) return;
-    if (plan.action === "retry_quiz" || plan.action === "make_quiz") {
-      navigate(pageRoutes["퀴즈 생성"], { state: { course, fromDashboard: true } });
-      return;
-    }
-    navigate(pageRoutes["자료 요약"], { state: { selectedCourse: course, fromDashboard: true } });
   };
 
   const undoStudyPlan = () => {
@@ -1143,8 +1137,8 @@ export default function Dashboard() {
       )}
       {renamingCourse && <RenameCourseModal course={renamingCourse} courses={courses} onClose={() => setRenamingCourse(null)} onRename={renameCourse} />}
       {deletingCourse && <DeleteCourseModal course={deletingCourse} onClose={() => setDeletingCourse(null)} onDelete={deleteCourse} />}
-      {detailCourse && (
-        <CourseDetailModal
+      {detailCourse && courses.includes(detailCourse) && (
+        <CourseDetailModal key={detailCourse}
           course={detailCourse}
           initialSection={detailSection}
           onClose={() => {
@@ -1159,13 +1153,14 @@ export default function Dashboard() {
           }}
           onOpenMaterial={(material, initialTab) => {
             navigate(pageRoutes["자료 요약"], {
-              state: { selectedCourse: detailCourse, materialId: material.id, viewMaterial: true, materialDetailTab: initialTab, fromDashboard: true },
+              state: { selectedCourse: detailCourse, materialId: material.id, viewMaterial: true, materialDetailTab: initialTab, fromDashboard: true, fromCourseDialog: true },
             });
           }}
           onMaterialDeleted={() => { void refreshCourseStats(detailCourse); }}
         />
       )}
-      {showAddDday && <AddDdayModal onClose={() => setShowAddDday(false)} onAdd={(type, s, d) => setDdays(prev => [...prev, { id: createClientId(), type, subj: s, date: d }])} />}
+      {addingDday && <AddDdayModal courses={courses} initialType={addingDday} onClose={() => setAddingDday(null)}
+        onAdd={(type, subj, date, course) => setDdays(prev => [...prev, { id: createClientId(), type, subj, date, courseId: courseRecords.find(row => row.name === course)?.id }])} />}
       {showAddPlan && <AddPlanModal onClose={() => setShowAddPlan(false)} onAdd={t => setPlans(prev => [...prev, { id: createClientId(), text: t, done: false }])} />}
       {showNotice && <NoticeModal onClose={() => setShowNotice(false)} />}
       {showFeedback && <FeedbackModal onClose={() => setShowFeedback(false)} />}
@@ -1238,6 +1233,11 @@ export default function Dashboard() {
           key={user?.id || 'guest'}
           resumePoint={resumePoint && courses.includes(resumePoint.course) ? resumePoint : null}
         />
+        {user && dashboardStateLoaded && hasLoadedCourses && <ExamPanel key={user.id} courses={courseRecords}
+          exams={sortedDdays.filter(d => d.type === 'exam' && getDaysLeft(d.date) >= 0)}
+          pace={pacePlanViews.map(view => ({ course: view.plan.course, ddayId: view.plan.ddayId,
+            progress: view.progress, today: view.todayTarget, unit: view.unitLabel }))}
+          onConnect={(exam, courseId) => setDdays(prev => prev.map(item => item === exam ? { ...item, courseId } : item))} />}
         <div className="dash-main-grid">
           <StudyTools key={user?.id || 'guest'} />
           {/* 강의 목록 카드 그리드 */}
@@ -1321,7 +1321,10 @@ export default function Dashboard() {
             <Card className="dashboard-panel">
               <div className="dashboard-panel-heading">
                 <h2 className="dashboard-section-title">D-day</h2>
-                <button type="button" className="dashboard-icon-action tongkk-hover-dim" onClick={() => { if (!requireAuth("D-day를 추가하려면 로그인이 필요해요")) return; setShowAddDday(true); }} aria-label="D-day 추가" title="D-day 추가">+</button>
+                <div className="workflow-actions">
+                  <button type="button" className="workflow-button" onClick={() => { if (requireAuth("시험을 추가하려면 로그인이 필요해요")) setAddingDday('exam'); }}>시험 추가</button>
+                  <button type="button" className="dashboard-icon-action tongkk-hover-dim" onClick={() => { if (requireAuth("D-day를 추가하려면 로그인이 필요해요")) setAddingDday("assignment"); }} aria-label="D-day 추가" title="D-day 추가">+</button>
+                </div>
               </div>
               {sortedDdays.length === 0 ? (
                 <p style={{ color: "var(--color-muted)", fontSize: 13, textAlign: "center", padding: "10px 0" }}>설정된 D-day가 없습니다</p>
@@ -1748,7 +1751,8 @@ export default function Dashboard() {
                           <button
                             type="button"
                             className="tongkk-icon-btn accent"
-                            onClick={() => openPlanAction(p)}
+                            disabled={openingPlan}
+                            onClick={() => { void openPlanAction(p); }}
                             aria-label={`${planActionLabels[p.action]}로 이동`}
                             title={planActionLabels[p.action]}
                             style={{

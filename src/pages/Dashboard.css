@@ -3,9 +3,32 @@
   padding: 8px 16px; border: 1px solid var(--color-border-soft); border-radius: var(--ui-radius);
   overflow-wrap: anywhere; max-height: 52dvh; overflow: auto;
 }
+.course-material-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+}
+.course-material-row + .course-material-row { border-top: 1px solid var(--color-border-soft); }
+.course-material-title, .course-material-links :is(button, a) {
+  min-height: 36px; background: transparent; border: none; cursor: pointer;
+  color: var(--color-text-strong); border-radius: var(--ui-radius); text-align: left;
+}
+.course-material-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 4px 0; overflow-wrap: anywhere; }
+.course-material-title strong { font-size: var(--ui-body); }
+.course-material-title small { color: var(--color-text-secondary); }
+.course-material-links { display: flex; flex-wrap: wrap; gap: 4px; }
+.course-material-links :is(button, a) {
+  display: inline-flex; align-items: center; padding: 4px 9px; font-size: var(--ui-caption);
+  font-weight: 600; background: var(--color-muted-surface); text-decoration: none;
+}
+.course-material-links :is(button, a):hover, .course-material-title:hover { color: var(--color-cyan-deep); background: var(--color-tint-cyan); }
 .workflow-actions.course-material-actions { justify-content: flex-end; margin-top: var(--ui-panel-gap); }
 @media (max-width: 600px) {
-  .course-material-link { flex-wrap: wrap; }
+  .course-material-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .course-material-links { grid-row: 2; grid-column: 1 / -1; }
+  .course-material-links :is(button, a) { min-height: 40px; flex-grow: 1; justify-content: center; }
   .course-material-actions > button { flex: 1; padding-inline: 6px; }
 }
 .dashboard-content .dash-main-grid { gap: var(--ui-panel-gap); }

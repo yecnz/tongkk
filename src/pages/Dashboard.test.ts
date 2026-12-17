@@ -3,11 +3,12 @@ import { act, createElement as h } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { Plan } from '../services/studyPlanner';
+import type { Dday, Plan } from '../services/studyPlanner';
 
 const mocks = vi.hoisted(() => ({
   auth: { user: null as { id: string } | null },
-  courses: { courses: [] as string[], hasLoadedCourses: true, addCourse: vi.fn(), renameCourse: vi.fn(), deleteCourse: vi.fn() },
+  courses: { courses: [] as string[], courseRecords: [] as { id: string; name: string }[], hasLoadedCourses: true, addCourse: vi.fn(), renameCourse: vi.fn(), deleteCourse: vi.fn() },
+  ddays: [] as Dday[], save: vi.fn(), attempts: vi.fn(), progress: vi.fn(),
   requireAuth: vi.fn(), ready: vi.fn(), toast: vi.fn(),
   summaries: vi.fn(), materialCount: vi.fn(), summaryCount: vi.fn(), quizCount: vi.fn(),
   plans: [] as Plan[], countDue: vi.fn(),
@@ -19,20 +20,23 @@ vi.mock('../TutorialContext', () => ({ useTutorial: () => ({ ready: mocks.ready,
 vi.mock('../SampleDemoContext', () => ({ useSampleDemo: () => ({ openSampleDemo: vi.fn() }) }));
 vi.mock('../ToastContext', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('../services/dashboardState', () => ({
-  loadDashboardState: async (key: string, fallback: unknown) => key === 'plans' ? mocks.plans : fallback,
-  saveDashboardState: async () => {},
+  loadDashboardState: async (key: string, fallback: unknown) => key === 'plans' ? mocks.plans : key === 'ddays' ? mocks.ddays : fallback,
+  saveDashboardState: mocks.save,
 }));
 vi.mock('../services/flashcards', () => ({ countDueFlashcards: mocks.countDue }));
 vi.mock('../services/materials', async importOriginal => ({
   ...await importOriginal<typeof import('../services/materials')>(), countCourseMaterialsFromServer: mocks.materialCount,
+  loadCourseMaterialsFromServer: async () => [],
 }));
 vi.mock('../services/summaries', async importOriginal => ({
   ...await importOriginal<typeof import('../services/summaries')>(), loadSummariesFromServer: mocks.summaries, countSummariesFromServer: mocks.summaryCount,
 }));
 vi.mock('../services/quizSets', async importOriginal => ({
   ...await importOriginal<typeof import('../services/quizSets')>(), countQuizSetsFromServer: mocks.quizCount,
+  loadQuizSetsFromServer: async () => [],
 }));
-vi.mock('../services/quizAttempts', () => ({ loadQuizAttemptsFromServer: async () => [] }));
+vi.mock('../services/quizAttempts', () => ({ loadQuizAttemptsFromServer: mocks.attempts }));
+vi.mock('../services/materialProgress', () => ({ loadMaterialProgress: mocks.progress }));
 vi.mock('../features/review/LearningBriefing', () => ({ default: () => null }));
 vi.mock('../features/review/LearningRecommendations', () => ({ default: () => null }));
 import Dashboard from './Dashboard';
@@ -60,6 +64,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.auth.user = null;
   mocks.courses.courses = [];
+  mocks.courses.courseRecords = [];
+  mocks.ddays = [];
+  mocks.save.mockResolvedValue(undefined);
+  mocks.progress.mockResolvedValue({ materials: [], limited: false });
+  mocks.attempts.mockReset().mockResolvedValue([]);
   mocks.courses.hasLoadedCourses = true;
   mocks.plans = [];
   mocks.countDue.mockReset().mockResolvedValue(0);
@@ -71,6 +80,28 @@ beforeEach(() => {
   container = document.createElement('div'); document.body.append(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+
+it('links an exam to the selected course ID and opens the matching unresolved questions', async () => {
+  mocks.auth.user = { id: 'u' };
+  mocks.courses.courses = ['운영체제', '자료구조'];
+  mocks.courses.courseRecords = [{ id: 'os', name: '운영체제' }, { id: 'ds', name: '자료구조' }];
+  mocks.ddays = [{ id: 'd', type: 'exam', date: '2099-07-01', subj: '기말고사', courseId: 'os' }];
+  mocks.attempts.mockImplementation(async (name: string) => name === '자료구조' ? [
+    { id: 'q', createdAt: 1, materialIds: [], count: 1, correctCount: 0, answers: [{ question: '트리의 높이는?', isCorrect: false }] },
+  ] : []);
+  await render();
+  expect(mocks.progress).not.toHaveBeenCalled();
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-controls="exam-content"]')!.click());
+  const select = container.querySelector<HTMLButtonElement>('[aria-label="시험 대비 강의"]')!;
+  expect(select.textContent).toContain('운영체제');
+  await act(async () => select.click());
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => el.textContent?.includes('자료구조'));
+  await act(async () => option!.click());
+  expect(mocks.save).toHaveBeenCalledWith('ddays', [{ ...mocks.ddays[0], courseId: 'ds' }]);
+  expect(container.querySelector('#exam-content')!.textContent).toContain('트리의 높이는?');
+  await act(async () => container.querySelector<HTMLAnchorElement>('#exam-content a.workflow-primary')!.click());
+  expect(destination().path).toBe('/review?' + new URLSearchParams({ tab: 'wrong', course: '자료구조' }));
+});
 
 it('keeps both review entries available on first launch and guides guests to login', async () => {
   await render();

@@ -209,7 +209,9 @@ export const CustomCalendar = ({ value, onChange, markers, eventsByDate, onSelec
 
 type AddDdayModalProps = {
   onClose: () => void;
-  onAdd: (type: DdayType, subject: string, date: string) => void;
+  onAdd: (type: DdayType, subject: string, date: string, course?: string) => void;
+  courses?: string[];
+  initialCourse?: string;
   initialDate?: string;
   initialType?: DdayType;
   initialSubj?: string;
@@ -217,10 +219,11 @@ type AddDdayModalProps = {
   submitLabel?: string;
 };
 
-export const AddDdayModal = ({ onClose, onAdd, initialDate = "", initialType = "assignment", initialSubj = "", heading = "D-day 추가", submitLabel = "추가" }: AddDdayModalProps) => {
+export const AddDdayModal = ({ onClose, onAdd, initialDate = "", initialType = "assignment", initialSubj = "", courses = [], initialCourse = "", heading = "D-day 추가", submitLabel = "추가" }: AddDdayModalProps) => {
   const titleId = useId();
   const [type, setType] = useState<DdayType>(initialType);
   const [subj, setSubj] = useState(initialSubj);
+  const [examCourse, setExamCourse] = useState(initialCourse);
   const [date, setDate] = useState(initialDate);
   // 빈 값 제출이 조용히 무시되면 "버튼이 안 먹는다"고 느끼므로, 빠진 항목을 명시한다.
   const [error, setError] = useState("");
@@ -228,7 +231,7 @@ export const AddDdayModal = ({ onClose, onAdd, initialDate = "", initialType = "
   const handleSubmit = () => {
     if (!subj.trim()) { setError(`${ddayTypeLabels[type]}명을 입력해 주세요.`); return; }
     if (!date) { setError("달력에서 날짜를 선택해 주세요."); return; }
-    onAdd(type, subj.trim(), date);
+    onAdd(type, subj.trim(), date, type === "exam" && courses.includes(examCourse) ? examCourse : undefined);
     onClose();
   };
   return (
@@ -244,6 +247,7 @@ export const AddDdayModal = ({ onClose, onAdd, initialDate = "", initialType = "
                 key={item}
                 type="button"
                 onClick={() => setType(item)}
+                aria-pressed={selected}
                 style={{
                   padding: "9px 0",
                   borderRadius: 10,
@@ -265,7 +269,9 @@ export const AddDdayModal = ({ onClose, onAdd, initialDate = "", initialType = "
           fontSize: 14, boxSizing: "border-box", marginBottom: 14,
           background: "var(--glass-bg)"
         }}/>
-        {/* 날짜가 필수임을 선택 전에도 알 수 있게 안내를 상시 노출한다. */}
+        {type === "exam" && courses.length > 0 && <CustomSelect aria-label="시험 대비 강의" value={examCourse}
+          onChange={setExamCourse} style={{ marginBottom: 14, width: '100%' }}
+          options={[{ value: '', label: '시험 대비 강의 (선택)' }, ...courses.map(value => ({ value, label: value }))]} />}
         <div style={{ marginBottom: 10, fontSize: 13, fontWeight: 600, textAlign: "center", color: date ? "var(--color-pink-deep)" : "var(--color-muted)" }}>
           {date ? `선택된 날짜: ${date}` : "달력에서 날짜를 선택해 주세요 (필수)"}
         </div>
