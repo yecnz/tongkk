@@ -20,6 +20,11 @@ const migration = readFileSync(new URL('../supabase/migrations/202612140001_work
 assert.ok(schema.includes(migration.slice(migration.indexOf('create or replace function'), migration.lastIndexOf('commit;')).trim()));
 await db.exec(schema.replace('create extension if not exists pgcrypto;', ''));
 await db.exec(migration);
+const deployment = readFileSync(new URL('./check-learning-deployment.sql', import.meta.url), 'utf8');
+const [flags] = (await db.query(deployment)).rows;
+for (const key of ['worker_recovery', 'learning_history_page', 'preparation_statuses', 'preparation_idempotency']) {
+  assert.equal(flags[key], true, key);
+}
 const a = randomUUID(), b = randomUUID();
 await db.query('insert into auth.users values($1),($2)', [a, b]);
 const add = async (user, status = 'queued', minutes = 0, kind = 'calendar_sync') => {
