@@ -1038,7 +1038,8 @@ export default function Summary() {
   const handleGoToQuiz = () => {
     navigate(pageRoutes["퀴즈 생성"], {
       state: selectedTemplate
-        ? { course: selectedCourse, template: selectedTemplate, materialIds: selectedMaterialIds, fromDashboard: fromDashboardRef.current }
+        ? { course: selectedCourse, template: selectedTemplate, materialIds: selectedMaterialIds, fromDashboard: fromDashboardRef.current,
+            summaryId: selectedMaterialIds.length === 1 && selectedTemplate !== "MINDMAP" ? activeSummaryId || undefined : undefined }
         : { course: selectedCourse, materialIds: selectedMaterialIds, fromDashboard: fromDashboardRef.current },
     });
   };

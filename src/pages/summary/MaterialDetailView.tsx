@@ -7,6 +7,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { PINK, CYAN, BORDER_COLOR, Card } from "../../common";
 import { deleteSummaryById, loadSummariesFromServer, type SavedSummary } from "../../services/summaries";
+import { scopedSummaryTitle } from "../../services/summarySelection";
 import { deleteQuizSetById, loadQuizSetsFromServer, type SavedQuizSet } from "../../services/quizSets";
 import { loadQuizAttemptsFromServer, type SavedQuizAttempt } from "../../services/quizAttempts";
 import { createCourseMaterialFileUrl, MAX_ORIGINAL_FILE_BYTES, type CourseMaterial } from "../../services/materials";
@@ -42,6 +43,7 @@ type MaterialDetailViewProps = {
 };
 
 const LOW_QUIZ_SCORE_THRESHOLD = 70;
+const summaryTitle = (summary: SavedSummary) => scopedSummaryTitle(summary, templateLabels[summary.template]);
 
 // 요약 본문과 AI 튜터가 나란히 차지하는 분할 영역의 높이.
 // 카드를 뷰포트에 고정하지 않으므로 이 영역만 내부 스크롤되고, 위쪽 머리말/탭은
@@ -491,7 +493,7 @@ export const MaterialDetailView = ({
     : "";
   const combinedTutorContextMarkdown = [tutorContextMarkdown, reviewTutorSection].filter(Boolean).join("\n\n---\n\n");
   const tutorContextTitle = activeSummary
-    ? `${material.name} · ${templateLabels[activeSummary.template]}`
+    ? `${material.name} · ${summaryTitle(activeSummary)}`
     : `${material.name} · 요약 없음`;
   const tutorSuggestions = activeSummary ? suggestedTutorQuestions[activeSummary.template] : suggestedTutorQuestions.GENERAL;
   const materialProgressSteps = [
@@ -928,7 +930,6 @@ export const MaterialDetailView = ({
               <div style={{ minHeight: 300, display: "grid", placeItems: "center", textAlign: "center" }}>
                 <div>
                   <h3 style={{ margin: "0 0 8px", fontSize: 18, color: "var(--color-text-strong)" }}>아직 요약이 없습니다</h3>
-                  <p style={{ margin: "0 0 18px", fontSize: 13, color: "var(--color-muted)" }}>이 자료로 요약을 생성해 주세요.</p>
                   <button type="button" onClick={onGoSummary} style={{ padding: "12px 18px", borderRadius: 10, border: "1px solid color-mix(in srgb, var(--color-pink) 25%, transparent)", background: "var(--color-tint-pink)", color: PINK, fontSize: 14, fontWeight: 800, cursor: "pointer" }}>
                     요약 생성하기
                   </button>
@@ -957,10 +958,10 @@ export const MaterialDetailView = ({
                             cursor: "pointer",
                           }}
                         >
-                          <strong style={{ display: "block", fontSize: 13, marginBottom: 4 }}>{templateLabels[summary.template]}</strong>
+                          <strong style={{ display: "block", fontSize: 13, marginBottom: 4 }}>{summaryTitle(summary)}</strong>
                           <span style={{ display: "block", fontSize: 11, color: "var(--color-muted)" }}>{formatHubDate(summary.createdAt)}</span>
                         </button>
-                        <DeleteButton className="summary-delete" label={`${templateLabels[summary.template]} 요약 삭제`}
+                        <DeleteButton className="summary-delete" label={`${summaryTitle(summary)} 삭제`}
                           onClick={event => { event.stopPropagation(); requestDelete({ kind: "summary", summary }); }} />
                       </div>
                     ))}
@@ -992,7 +993,7 @@ export const MaterialDetailView = ({
                     <div style={{ flex: isSummaryTutorOpen ? `${tutorSplit.ratio} 1 0` : "1 1 0", minWidth: 0, overflowY: "auto", overflowX: "hidden" }}>
                       <div style={{ padding: 22, borderRadius: 12, background: "var(--color-card)", border: `1px solid ${BORDER_COLOR}`, minWidth: 0, minHeight: "100%", boxSizing: "border-box" }}>
                         <div style={{ marginBottom: 18 }}>
-                          <h3 style={{ margin: "0 0 6px", fontSize: 18, color: "var(--color-text-strong)" }}>{templateLabels[activeSummary.template]}</h3>
+                          <h3 style={{ margin: "0 0 6px", fontSize: 18, color: "var(--color-text-strong)" }}>{summaryTitle(activeSummary)}</h3>
                           <p style={{ margin: 0, fontSize: 12, color: "var(--color-muted)" }}>{formatHubDate(activeSummary.createdAt)}</p>
                         </div>
                         <SelectionAskButton onAsk={askSummaryTutorWithSelection} onAskSimple={askSummaryTutorSimpleWithSelection}>
@@ -1012,7 +1013,7 @@ export const MaterialDetailView = ({
                           onOpenChange={handleSummaryTutorOpenChange}
                           expanded={isSummaryTutorExpanded}
                           onExpandedChange={setIsSummaryTutorExpanded}
-                          contextTitle={`${material.name} · ${templateLabels[activeSummary.template]}`}
+                          contextTitle={tutorContextTitle}
                           contextMarkdown={combinedTutorContextMarkdown}
                           sourceMarkdown={material.markdown}
                           summaryId={activeSummary.id || null}
@@ -1040,7 +1041,6 @@ export const MaterialDetailView = ({
               <div style={{ minHeight: 300, display: "grid", placeItems: "center", textAlign: "center" }}>
                 <div>
                   <h3 style={{ margin: "0 0 8px", fontSize: 18, color: "var(--color-text-strong)" }}>아직 퀴즈가 없습니다</h3>
-                  <p style={{ margin: "0 0 18px", fontSize: 13, color: "var(--color-muted)" }}>이 자료로 퀴즈를 생성해 주세요.</p>
                   <button type="button" onClick={onGoQuiz} style={{ padding: "12px 18px", borderRadius: 10, border: "1px solid color-mix(in srgb, var(--color-cyan) 25%, transparent)", background: "var(--color-tint-cyan)", color: CYAN, fontSize: 14, fontWeight: 800, cursor: "pointer" }}>
                     퀴즈 생성하기
                   </button>
@@ -1175,7 +1175,7 @@ export const MaterialDetailView = ({
         <DeleteConfirmDialog title={pendingDelete.kind === "summary" ? "요약을 삭제할까요?" : "퀴즈를 삭제할까요?"}
           busy={deleteBusy} error={deleteError} onCancel={closeDelete} onConfirm={confirmDelete}>
           {pendingDelete.kind === "summary"
-            ? `'${templateLabels[pendingDelete.summary.template]}' 요약과 연결된 AI 튜터 대화가 함께 삭제됩니다. 삭제 후에는 되돌릴 수 없습니다.`
+            ? `'${summaryTitle(pendingDelete.summary)}' 요약과 연결된 AI 튜터 대화가 함께 삭제됩니다. 삭제 후에는 되돌릴 수 없습니다.`
             : `'${pendingDelete.quizSet.title}' 퀴즈가 삭제됩니다. 풀이 기록은 통계에 남습니다. 삭제 후에는 되돌릴 수 없습니다.`}
         </DeleteConfirmDialog>
       )}

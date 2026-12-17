@@ -128,6 +128,7 @@ export async function countQuizSetsFromServer(course: string): Promise<number> {
 export async function saveQuizSetToServer(
   course: string,
   quizSet: Omit<SavedQuizSet, 'id' | 'createdAt' | 'updatedAt'>,
+  expectedUserId?: string,
 ): Promise<SavedQuizSet> {
   const courseId = await getCourseId(course);
   if (!courseId) {
@@ -135,6 +136,7 @@ export async function saveQuizSetToServer(
   }
 
   const user = await requireSupabaseUser();
+  if (expectedUserId && user.id !== expectedUserId) throw new Error('계정이 변경되어 퀴즈를 저장하지 않았어요.');
   const { data, error } = await supabase
     .from('quiz_sets')
     .insert({

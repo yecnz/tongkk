@@ -17,8 +17,9 @@
 .review-analysis-points dt { color: var(--color-text-secondary); font-weight: 600; }
 .review-analysis-points dd { margin: 0; }
 .review-question-list { display: grid; gap: 14px; }
+.review-course .review-range { margin-bottom: 14px; }
 .review-question { min-width: 0; padding: 20px; }
-.review-question-meta { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; color: var(--color-muted); font-size: 12px; }
+.review-question-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 10px; color: var(--color-muted); font-size: 12px; }
 .review-question-number { color: var(--color-text-secondary); font-weight: 700; }
 .review-notes .review-question h4 { margin: 0 0 16px; color: var(--color-text-strong); font-size: 15px; font-weight: 700; line-height: 1.7; }
 .review-answer-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 16px; }
@@ -28,7 +29,9 @@
 .review-answer-comparison dt { margin-bottom: 5px; font-size: 12px; font-weight: 600; }
 .review-answer-comparison dd { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.7; white-space: pre-wrap; }
 .review-question-explanation h5 { margin: 0 0 6px; color: var(--color-text-strong); font-size: 13px; font-weight: 600; }
-.review-notes .review-question-explanation p { margin: 0; font-size: 13px; line-height: 1.8; white-space: pre-wrap; }
+.review-notes .review-question-explanation :is(p, div) { margin: 0; font-size: 13px; line-height: 1.8; white-space: pre-wrap; }
+.review-original-links { display: flex; gap: 6px 12px; flex-wrap: wrap; }
+.review-original-links:not(:empty) { padding-top: 8px; }
 .review-question-footer { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; padding-top: 14px; margin-top: 16px; border-top: 1px solid var(--color-border-soft); }
 .review-question-footer > div { max-width: 100%; }
 .review-question-footer label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px; }
@@ -41,7 +44,8 @@
 @media (max-width: 600px) {
   .review-course-heading { align-items: stretch; flex-direction: column; }
   .review-course-title { flex-basis: auto; }
-  .review-course-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .review-course-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .review-course-actions .workflow-button:first-child { grid-column: 1 / -1; }
   .review-course-actions .workflow-button { width: 100%; }
   .review-question { padding: 16px; }
   .review-analysis-points > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }

@@ -26,6 +26,8 @@ import ConversionStatus from "../components/ConversionStatus";
 import { useUploadScope } from "../components/useUploadScope";
 import { includeMaterial, isSupportedDocumentFile, selectUpload, uploadDocuments, uploadStatusId } from "../services/documentUpload";
 import { loadSummariesFromServer, type SavedSummary } from "../services/summaries";
+import { scopedSummaryTitle } from "../services/summarySelection";
+import { defaultQuizSource, quizSummaries, quizSummarySource, type QuizSource } from "../services/quizSources";
 import { loadQuizSetsFromServer, saveQuizSetToServer, type SavedQuizSet } from "../services/quizSets";
 import {
   loadQuizAttemptsFromServer,
@@ -43,16 +45,18 @@ import {
 } from "../services/materials";
 
 type QuizView = "courseList" | "materialList" | "courseDetail" | "generating" | "quiz" | "finishing" | "result";
-type QuizSource = "raw" | SummaryTemplate;
 type QuizLocationState = {
   course?: string;
   selectedCourse?: string;
   template?: SummaryTemplate;
+  summaryId?: string;
   materialIds?: string[];
   fromDashboard?: boolean;
   quizSetId?: string;
+  retryQuizSetId?: string;
   openQuiz?: boolean;
   reviewQuestions?: QuizQuestion[];
+  reviewOwnerId?: string;
   reviewTitle?: string;
   diagnostic?: boolean;
 } | null;
@@ -69,13 +73,6 @@ type QuizConversionStatus = { id: string; file: File; progress?: ConversionSnaps
 
 const formatFileNames = (files: Pick<File, "name">[]) =>
   files.length <= 2 ? files.map(file => file.name).join(", ") : `${files[0].name} 외 ${files.length - 1}개`;
-
-const sameMaterialIds = (a: string[] = [], b: string[] = []) =>
-  a.length === b.length && [...a].sort().every((id, index) => id === [...b].sort()[index]);
-
-const sameMaterialNames = (a: string[] = [], b: string[] = []) =>
-  a.length === b.length && [...a].map(name => name.trim().toLowerCase()).sort()
-    .every((name, index) => name === [...b].map(item => item.trim().toLowerCase()).sort()[index]);
 
 const formatSeconds = (seconds: number) => {
   const safeSeconds = Math.max(0, seconds);
@@ -170,8 +167,10 @@ export default function Quiz() {
   const { user } = useAuth();
   const { maybeShow: maybeShowTutorial, activeKey: activeTutorialKey } = useTutorial();
   const [initialDraft] = useState(() => readQuizDraft(user?.id));
-  const reviewState = location.state as QuizLocationState;
-  const reviewQuestions = reviewState?.reviewQuestions || null;
+  const incoming = location.state as QuizLocationState;
+  const reviewState = incoming?.reviewQuestions && (!user?.id || incoming.reviewOwnerId !== user.id) ? null : incoming;
+  const reviewQuestions = reviewState?.reviewQuestions ?? null;
+  const requestedSummaryId = reviewState?.summaryId;
   const hasReviewQuestions = Boolean(reviewQuestions && reviewQuestions.length > 0 && !initialDraft);
   const reviewActiveRef = useRef(hasReviewQuestions);
   const [sidebar, setSidebar] = useSidebarOpen();
@@ -196,7 +195,7 @@ export default function Quiz() {
 
   // 자료 관련
   const [materials, setMaterials] = useState<CourseMaterial[]>([]);
-  const [selectedMaterialIds, setSelectedMaterialIds] = useState<string[]>([]);
+  const [selectedMaterialIds, setSelectedMaterialIds] = useState<string[]>(hasReviewQuestions ? reviewState?.materialIds ?? [] : []);
   // 출제 범위·집중 내용 (요약과 동일한 마커 기반 페이지 선택 + 자유 텍스트).
   const [quizPageRange, setQuizPageRange] = useState("");
   const [quizFocusPrompt, setQuizFocusPrompt] = useState("");
@@ -224,6 +223,8 @@ export default function Quiz() {
   const pendingTemplateRef = useRef<SummaryTemplate | null>(null);
   const pendingMaterialIdsRef = useRef<string[] | null>(null);
   const pendingQuizSetIdRef = useRef<string | null>(null);
+  const retrySetRef = useRef(reviewState?.retryQuizSetId);
+  const [deferredRetry, setDeferredRetry] = useState(false);
   const fromDashboardRef = useRef(false);
   // courseDetail(과목 세부)에 외부 라우트(자료 요약/대시보드)에서 직접 진입했는지 여부.
   // materialList(자료 목록)를 거쳐 들어왔다면 false로 두어 "돌아가기"가 자료 목록으로 가게 한다.
@@ -291,7 +292,7 @@ export default function Quiz() {
   // Summary 페이지에서 navigate로 전달된 state 처리 (마운트 시 1회)
   useEffect(() => {
     if (reviewActiveRef.current) return; // 오답 다시 풀기: 초기 상태에서 이미 풀이 화면 구성
-    const state = location.state as QuizLocationState;
+    const state = reviewState;
     // 진단 퀴즈: 전 범위 기초 문제로 현재 수준을 확인하는 모드. 쉬움·5문항을 기본값으로 둔다.
     if (state?.diagnostic) {
       diagnosticPendingRef.current = true;
@@ -303,7 +304,8 @@ export default function Quiz() {
       fromDashboardRef.current = Boolean(state.fromDashboard);
       if (state.template) pendingTemplateRef.current = state.template;
       if (state.materialIds) pendingMaterialIdsRef.current = state.materialIds;
-      if (state.openQuiz && state.quizSetId) pendingQuizSetIdRef.current = state.quizSetId;
+      if (state.retryQuizSetId) pendingQuizSetIdRef.current = state.retryQuizSetId;
+      else if (state.openQuiz && state.quizSetId) pendingQuizSetIdRef.current = state.quizSetId;
       courseDetailFromRouteRef.current = true;
       setSelectedCourse(course);
       setView("courseDetail");
@@ -337,7 +339,7 @@ export default function Quiz() {
       quizSets: SavedQuizSet[],
       attempts: SavedQuizAttempt[],
     ) => {
-      if (ignore) return;
+      if (ignore || reviewActiveRef.current) return;
       setMaterials(courseMaterials);
       setQuizAttempts(attempts);
       setPriorQuizSets(quizSets);
@@ -355,44 +357,11 @@ export default function Quiz() {
       const initialMaterialIds = validPendingIds.length > 0 ? validPendingIds : courseMaterials.map(material => material.id);
       setSelectedMaterialIds(initialMaterialIds);
 
-      const initialMaterialNames = courseMaterials
-        .filter(material => initialMaterialIds.includes(material.id))
-        .map(material => material.name);
-      const matchingSummaries = usable.filter(s =>
-        sameMaterialIds(s.materialIds, initialMaterialIds) ||
-        sameMaterialNames(s.materialNames, initialMaterialNames) ||
-        (!s.materialIds && sameMaterialIds(initialMaterialIds, courseMaterials.map(material => material.id)))
-      );
-      const pt = pendingTemplateRef.current;
+      const template = pendingTemplateRef.current;
       pendingTemplateRef.current = null;
-      const defaultSource: QuizSource =
-        pt && matchingSummaries.some(s => s.template === pt)
-          ? pt
-          : matchingSummaries.some(s => s.template === "GENERAL")
-            ? "GENERAL"
-            : "raw";
-
       setMaterialSources(Object.fromEntries(courseMaterials.map(material => {
-        const materialSummaries = usable
-          .filter(s =>
-            sameMaterialIds(s.materialIds, [material.id]) ||
-            sameMaterialNames(s.materialNames, [material.name])
-          )
-          .sort((a, b) => {
-            const aExact = sameMaterialIds(a.materialIds, [material.id]) || sameMaterialNames(a.materialNames, [material.name]);
-            const bExact = sameMaterialIds(b.materialIds, [material.id]) || sameMaterialNames(b.materialNames, [material.name]);
-            if (aExact !== bExact) return aExact ? -1 : 1;
-            return b.createdAt - a.createdAt;
-          });
-        const source: QuizSource =
-          pt && materialSummaries.some(s => s.template === pt)
-            ? pt
-            : materialSummaries.some(s => s.template === defaultSource)
-              ? defaultSource
-              : materialSummaries.some(s => s.template === "GENERAL")
-                ? "GENERAL"
-                : "raw";
-        return [material.id, source];
+        const choices = quizSummaries(material, usable, requestedSummaryId);
+        return [material.id, defaultQuizSource(choices, template, requestedSummaryId)];
       })));
       setUploadedFileName("");
       setExtractError("");
@@ -400,10 +369,12 @@ export default function Quiz() {
 
       const pendingQuizSetId = pendingQuizSetIdRef.current;
       if (pendingQuizSetId) {
+        const retry = pendingQuizSetId === retrySetRef.current;
+        if (retry && initialDraft && !deferredRetry) return;
         pendingQuizSetIdRef.current = null;
         const savedQuizSet = quizSets.find(item => item.id === pendingQuizSetId);
-        if (savedQuizSet) {
-          const latestAttempt = attempts.find(attempt => attempt.quizSetId === savedQuizSet.id);
+        if (savedQuizSet?.questions.length) {
+          const latestAttempt = retry ? undefined : attempts.find(attempt => attempt.quizSetId === savedQuizSet.id);
           const shuffledQuestions = shuffleQuizOptions(savedQuizSet.questions, savedQuizSet.questionType);
           const restored = latestAttempt ? buildAnswersFromAttempt({ ...savedQuizSet, questions: shuffledQuestions }, latestAttempt) : null;
           setDifficulty(savedQuizSet.difficulty);
@@ -427,6 +398,8 @@ export default function Quiz() {
           setAttemptSaveNotice(latestAttempt ? "저장된 풀이 기록을 불러왔습니다." : "");
           setReviewAttempt(latestAttempt || null);
           setView(latestAttempt ? "result" : "quiz");
+        } else {
+          setMaterialNotice("저장된 퀴즈를 찾을 수 없어요. 새 퀴즈를 만들어 주세요.");
         }
       } else {
         setOpenedQuizTitle("");
@@ -453,7 +426,7 @@ export default function Quiz() {
     return () => {
       ignore = true;
     };
-  }, [selectedCourse]);
+  }, [selectedCourse, initialDraft, deferredRetry, requestedSummaryId]);
   // spin 애니메이션 CSS 한 번만 주입
   useEffect(() => {
     const id = "tongkk-spin";
@@ -544,7 +517,8 @@ export default function Quiz() {
     setQuizStartedAt(draft.quizStartedAt ?? Date.now());
     setOpenedQuizTitle(draft.openedQuizTitle);
     setActiveQuizSetId(draft.activeQuizSetId);
-    if (draft.selectedMaterialIds.length > 0) setSelectedMaterialIds(draft.selectedMaterialIds);
+    setSelectedMaterialIds(draft.selectedMaterialIds);
+    reviewActiveRef.current = draft.quizzes.some(quiz => !!quiz.reviewSource);
     setShowExplanation(draft.answers?.[safeCurrent] !== undefined && !draft.examMode);
     setTimedOut(draft.timedOut);
     setAttemptSavedKey("");
@@ -561,11 +535,13 @@ export default function Quiz() {
   const dismissDraft = () => {
     clearQuizDraft(user?.id, resumableDraft?.attemptId);
     setResumableDraft(null);
+    if (retrySetRef.current && pendingQuizSetIdRef.current === retrySetRef.current) setDeferredRetry(true);
     // An explicit review handoff may have yielded to an unfinished draft on
     // reload. Discarding that draft still lets the requested review start.
     if (reviewQuestions?.length) {
       reviewActiveRef.current = true;
       setQuizzes(shuffleQuizOptions(reviewQuestions));
+      setSelectedMaterialIds(reviewState?.materialIds ?? []);
       setAnswers({}); setAnswerDrafts({}); setSubjectiveGrades({});
       setCurrent(0); setAttemptId(crypto.randomUUID()); setFinishedAt(null);
       setQuizStartedAt(Date.now()); setTimedOut(false); setRemainingSeconds(null);
@@ -658,24 +634,9 @@ export default function Quiz() {
     handleFiles(e.dataTransfer.files);
   };
 
-  const getMaterialSummaries = (material: CourseMaterial) =>
-    savedSummaries
-      .filter(s =>
-        sameMaterialIds(s.materialIds, [material.id]) ||
-        sameMaterialNames(s.materialNames, [material.name])
-      )
-      .sort((a, b) => {
-        const aExact = sameMaterialIds(a.materialIds, [material.id]) || sameMaterialNames(a.materialNames, [material.name]);
-        const bExact = sameMaterialIds(b.materialIds, [material.id]) || sameMaterialNames(b.materialNames, [material.name]);
-        if (aExact !== bExact) return aExact ? -1 : 1;
-        return b.createdAt - a.createdAt;
-      });
-
-  const getDefaultMaterialSource = (material: CourseMaterial): QuizSource =>
-    getMaterialSummaries(material).some(s => s.template === "GENERAL") ? "GENERAL" : "raw";
-
+  const getMaterialSummaries = (material: CourseMaterial) => quizSummaries(material, savedSummaries, requestedSummaryId);
   const getMaterialSource = (material: CourseMaterial): QuizSource =>
-    materialSources[material.id] || getDefaultMaterialSource(material);
+    materialSources[material.id] || defaultQuizSource(getMaterialSummaries(material));
 
   const buildMaterialSourceMarkdown = (courseMaterials: CourseMaterial[]) => {
     const usedSummaryKeys = new Set<string>();
@@ -685,11 +646,11 @@ export default function Quiz() {
         const source = getMaterialSource(material);
         const summary = source === "raw"
           ? null
-          : getMaterialSummaries(material).find(s => s.template === source);
-        const label = source === "raw" ? "원본 자료" : sourceLabels[source];
+          : getMaterialSummaries(material).find(s => quizSummarySource(s) === source);
+        const label = summary ? scopedSummaryTitle(summary, sourceLabels[summary.template]) : "원본 자료";
 
         if (summary) {
-          const summaryKey = `${summary.template}:${summary.createdAt}:${(summary.materialIds || []).join("|")}`;
+          const summaryKey = quizSummarySource(summary);
           if (usedSummaryKeys.has(summaryKey)) return "";
           usedSummaryKeys.add(summaryKey);
 
@@ -1055,6 +1016,9 @@ export default function Quiz() {
         question: quiz.question,
         questionId: quiz.id,
         questionVersion: quiz.version,
+        reviewSource: quiz.reviewSource,
+        options: quiz.options,
+        answerIndex: quiz.answer,
         type,
         studentAnswer,
         correctAnswer,
@@ -1259,10 +1223,10 @@ export default function Quiz() {
                   const source = getMaterialSource(material);
                   const sourceOptions: { value: QuizSource; label: string }[] = [
                     { value: "raw", label: "원본" },
-                    ...materialSummaries.reduce<{ value: QuizSource; label: string }[]>((options, summary) => {
-                      if (options.some(option => option.value === summary.template)) return options;
-                      return [...options, { value: summary.template, label: sourceLabels[summary.template] }];
-                    }, []),
+                    ...materialSummaries.map(summary => ({
+                      value: quizSummarySource(summary),
+                      label: scopedSummaryTitle(summary, sourceLabels[summary.template]),
+                    })),
                   ];
                   return (
                     <div key={material.id} style={{
@@ -1299,6 +1263,7 @@ export default function Quiz() {
                               key={option.value}
                               type="button"
                               disabled={!isSelected}
+                              aria-pressed={isActiveSource}
                               onClick={() => setMaterialSources(prev => ({ ...prev, [material.id]: option.value }))}
                               style={{
                                 border: isActiveSource ? "1px solid color-mix(in srgb, var(--color-pink) 24%, transparent)" : `1px solid ${BORDER_COLOR}`,
@@ -1446,7 +1411,7 @@ export default function Quiz() {
               <PageRangeField value={selectedHasPageMarkers ? quizPageRange : ""} onChange={setQuizPageRange}
                 disabled={!selectedHasPageMarkers} error={rangeError}
                 hint={selectedHasPageMarkers
-                  ? (quizPageHint ? `${quizPageHint} · 비워 두면 전체 범위를 사용해요.` : undefined)
+                  ? quizPageHint
                   : !selectedMaterials.length ? "자료를 선택해 페이지 범위를 지정해 주세요."
                     : selectedRawHasPageMarkers ? "페이지를 선택하려면 자료 출처를 원본으로 변경해 주세요."
                       : "페이지 정보가 없는 자료는 전체를 사용해요."} />
@@ -1502,6 +1467,10 @@ export default function Quiz() {
   // ── 결과 ──
   if (view === "result") {
     const pendingSave = !reviewAttempt && attemptSavedKey !== attemptId;
+    const reviewingWrong = quizzes.some(quiz => !!quiz.reviewSource);
+    const wrongParams = new URLSearchParams({ tab: 'wrong', course: selectedCourse });
+    if (reviewingWrong && wrongQuestions.length === 0) wrongParams.set('status', 'resolved');
+    const wrongPath = `${pageRoutes["오답 노트"]}?${wrongParams}`;
     const nextDifficulty: QuizDifficulty = scorePercent >= 80 ? "어려움" : scorePercent >= 55 ? "보통" : "쉬움";
     const reviewMaterials = selectedMaterials.length > 0
       ? selectedMaterials
@@ -1639,8 +1608,9 @@ export default function Quiz() {
       setAnalyzeError("");
       try {
         const analysis = await analyzeWrongAnswers(selectedCourse, items);
-        await saveWrongAnswerAnalysisToServer(selectedCourse, analysis);
-        navigate(`${pageRoutes["오답 노트"]}?tab=wrong`);
+        if (!alive.current) return;
+        await saveWrongAnswerAnalysisToServer(selectedCourse, analysis, user.id);
+        if (alive.current) navigate(wrongPath);
       } catch (err) {
         setAnalyzeError(err instanceof Error ? err.message : "오답 분석에 실패했습니다.");
       } finally {
@@ -1825,28 +1795,19 @@ export default function Quiz() {
             {analyzeError && (
               <p className="workflow-field-error" role="alert" style={{ marginBottom: 12 }}>{analyzeError}</p>
             )}
-            <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
-              <button type="button" onClick={() => navigate(`${pageRoutes["오답 노트"]}?tab=wrong`)} disabled={analyzing} style={{
-                padding: "12px 24px", borderRadius: 12, border: "1px solid var(--color-border-soft)",
-                background: "var(--color-card)", fontSize: 14, fontWeight: 700,
-                cursor: analyzing ? "default" : "pointer", color: "var(--color-text)", opacity: analyzing ? 0.6 : 1
-              }}>오답 문항 보기</button>
-              <button type="button" onClick={retryQuiz} disabled={analyzing || pendingSave} style={{
-                padding: "12px 24px", borderRadius: 12, border: "1px solid var(--color-border-soft)",
-                background: "var(--color-card)", fontSize: 14, fontWeight: 700,
-                cursor: analyzing ? "default" : "pointer", color: "var(--color-text)", opacity: analyzing ? 0.6 : 1
-              }}>다시 풀기</button>
+            <div className="workflow-surface workflow-actions" style={{ justifyContent: "center" }}>
+              <button type="button" className="workflow-button" onClick={retryQuiz} disabled={analyzing || pendingSave}>다시 풀기</button>
+              <button type="button" className="workflow-button" disabled={analyzing || pendingSave} onClick={() => navigate(wrongPath)}>
+                {reviewingWrong && !wrongQuestions.length ? "해결한 문항 보기" : "오답 문항 보기"}
+              </button>
               {reviewActiveRef.current ? (
-                <button type="button" onClick={handleAnalyzeWrong} disabled={analyzing} style={{
-                  padding: "12px 24px", borderRadius: 12, border: "none",
-                  background: PINK, fontSize: 14, fontWeight: 600,
-                  cursor: analyzing ? "default" : "pointer", color: "var(--color-on-brand)", opacity: analyzing ? 0.7 : 1
-                }}>{analyzing ? "분석 중..." : "과목 오답 분석"}</button>
+                wrongQuestions.length > 0
+                  ? <button type="button" className="workflow-primary" disabled={analyzing || pendingSave} onClick={handleAnalyzeWrong}>
+                    {analyzing ? "분석 중…" : "과목 오답 분석"}
+                  </button>
+                  : <button type="button" className="workflow-primary" disabled={pendingSave} onClick={() => navigate("/review?tab=today")}>오늘 복습으로</button>
               ) : (
-                <button type="button" disabled={pendingSave} onClick={() => setView("courseDetail")} style={{
-                  padding: "12px 24px", borderRadius: 12, border: "none",
-                  background: PINK, fontSize: 14, fontWeight: 600, cursor: "pointer", color: "var(--color-on-brand)"
-                }}>새로 풀기</button>
+                <button type="button" className="workflow-primary" disabled={pendingSave} onClick={() => setView("courseDetail")}>새로 풀기</button>
               )}
             </div>
           </Card>
@@ -1882,7 +1843,7 @@ export default function Quiz() {
   // 오답 확인(복습) 화면 표시에 쓰는, 현재 문항을 맞혔는지 여부.
   const currentCorrect = isQuestionCorrect(q, current, selected);
   return (
-    <SourceCitationContext.Provider value={{ courseName: selectedCourse, materials, materialIds: reviewAttempt?.materialIds || priorQuizSets.find(item => item.id === activeQuizSetId)?.materialIds || selectedMaterialIds }}>
+    <SourceCitationContext.Provider value={{ courseName: selectedCourse, materials, materialIds: q.reviewSource?.materialIds ?? reviewAttempt?.materialIds ?? priorQuizSets.find(item => item.id === activeQuizSetId)?.materialIds ?? selectedMaterialIds }}>
     <div style={{ background: PAGE_BACKGROUND, minHeight: "100vh", fontFamily: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" }}>
       {sidebarEl}
       <PageHeader sidebar={sidebar} tutorialKey="quiz-solve" label={openedQuizTitle || `${selectedCourse} 퀴즈`} onOpenSidebar={() => setSidebar(!sidebar)} onHome={() => handleNav("대시보드")}
@@ -1952,7 +1913,6 @@ export default function Quiz() {
                 background: currentCorrect ? "var(--color-tint-cyan)" : "var(--color-tint-pink)",
                 color: currentCorrect ? CYAN : PINK, fontSize: 11, fontWeight: 850,
               }}>{currentCorrect ? "정답" : "오답"}</span>
-              <span style={{ minWidth: 0, fontSize: 12, fontWeight: 800, color: "var(--color-text-secondary)" }}>오답 확인 · 내 답과 정답을 확인해 주세요</span>
             </div>
           )}
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>

@@ -1,9 +1,12 @@
 import { normalizeSubjectiveScore, SUBJECTIVE_PASS_SCORE } from './subjectiveGrading';
 import { BACKEND_URL, getJsonRequestHeaders, parseApiError } from './backend';
 
+export type ReviewSource = { quizSetId: string | null; questionIndex: number; materialIds: string[] };
+
 export type QuizQuestion = {
   id?: string;
   version?: number;
+  reviewSource?: ReviewSource;
   type?: QuizQuestionType;
   question: string;
   options?: string[];

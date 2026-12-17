@@ -16,11 +16,13 @@ const getCourseId = async (course: string) => {
 export async function saveWrongAnswerAnalysisToServer(
   course: string,
   analysis: WrongAnswerAnalysis,
+  expectedUserId?: string,
 ): Promise<void> {
   const courseId = await getCourseId(course);
   if (!courseId) throw new Error('과목을 찾을 수 없습니다.');
 
   const user = await requireSupabaseUser();
+  if (expectedUserId && user.id !== expectedUserId) throw new Error('계정이 변경되어 분석을 저장하지 않았어요.');
   const { error } = await supabase
     .from('wrong_answer_analyses')
     .upsert(

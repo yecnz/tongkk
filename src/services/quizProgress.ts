@@ -28,7 +28,8 @@ const KEY = 'tongkk:quizDraft';
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export const quizQuestionKey = (question: QuizQuestion, index: number) =>
-  question.id || `legacy:${index}:${question.question}`;
+  question.reviewSource && question.id ? JSON.stringify([question.id, question.version || 1])
+    : question.id || `legacy:${index}:${question.question}`;
 
 export function collectQuizAnswers(questions: QuizQuestion[], type: QuizQuestionType,
   answers: QuizDraft['answers'], drafts: QuizDraft['answerDrafts']): QuizDraft['answers'] {

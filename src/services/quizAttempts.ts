@@ -1,10 +1,13 @@
 import { fetchCourses } from './courses';
 import { formatSupabaseError, requireSupabaseUser, supabase } from './supabase';
-import type { QuizDifficulty, QuizQuestionType } from './gpt';
+import type { QuizDifficulty, QuizQuestionType, ReviewSource } from './gpt';
 
 export type QuizAttemptAnswer = {
   questionId?: string;
   questionVersion?: number;
+  options?: string[];
+  answerIndex?: number;
+  reviewSource?: ReviewSource;
   question: string;
   type: QuizQuestionType;
   studentAnswer: number | string | null;

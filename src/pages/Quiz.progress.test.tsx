@@ -8,7 +8,7 @@ import type { SavedQuizAttempt } from '../services/quizAttempts';
 import { readQuizDraft, writeQuizDraft, type QuizDraft } from '../services/quizProgress';
 import { syncPrivateSessionUser } from '../services/privateSession';
 
-const mocks = vi.hoisted(() => ({ grade: vi.fn(), save: vi.fn(), tutorial: vi.fn() }));
+const mocks = vi.hoisted(() => ({ grade: vi.fn(), save: vi.fn(), tutorial: vi.fn(), sets: vi.fn(), attempts: vi.fn() }));
 vi.mock('../AuthContext', () => ({ useAuth: () => ({ user: { id: 'alice' } }) }));
 vi.mock('../TutorialContext', () => ({ useTutorial: () => ({ maybeShow: mocks.tutorial, activeKey: null }) }));
 vi.mock('../components/TutorialHelpButton', () => ({ TutorialHelpButton: () => null }));
@@ -21,8 +21,8 @@ vi.mock('../common', () => ({
   Card: ({ children }: { children: ReactNode }) => h('div', null, children),
 }));
 vi.mock('../services/gpt', () => ({ gradeSubjectiveAnswer: mocks.grade, generateQuiz: vi.fn(), analyzeWrongAnswers: vi.fn() }));
-vi.mock('../services/quizAttempts', () => ({ saveQuizAttemptToServer: mocks.save, loadQuizAttemptsFromServer: async () => [] }));
-vi.mock('../services/quizSets', () => ({ loadQuizSetsFromServer: async () => [], saveQuizSetToServer: vi.fn() }));
+vi.mock('../services/quizAttempts', () => ({ saveQuizAttemptToServer: mocks.save, loadQuizAttemptsFromServer: mocks.attempts }));
+vi.mock('../services/quizSets', () => ({ loadQuizSetsFromServer: mocks.sets, saveQuizSetToServer: vi.fn() }));
 vi.mock('../services/summaries', () => ({ loadSummariesFromServer: async () => [] }));
 vi.mock('../services/materials', () => ({ loadCourseMaterialsFromServer: async () => [], getFileMaterialId: vi.fn(), appendCourseMaterials: vi.fn(), uploadCourseMaterialFile: vi.fn() }));
 vi.mock('../services/pdfToMarkdown', () => ({ convertDocument: vi.fn() }));
@@ -53,7 +53,7 @@ async function type(value: string) {
   });
 }
 async function render(questions: QuizQuestion[] = [subjective]) {
-  await act(async () => root.render(h(MemoryRouter, { initialEntries: [{ pathname: '/quiz', state: { course: '과목', reviewQuestions: questions } }] }, h(Quiz))));
+  await act(async () => root.render(h(MemoryRouter, { initialEntries: [{ pathname: '/quiz', state: { course: '과목', reviewOwnerId: 'alice', reviewQuestions: questions } }] }, h(Quiz))));
 }
 async function reload() {
   await act(async () => root.unmount());
@@ -71,6 +71,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   sessionStorage.clear(); syncPrivateSessionUser('alice'); vi.resetAllMocks();
   mocks.grade.mockResolvedValue(grade);
+  mocks.sets.mockResolvedValue([]); mocks.attempts.mockResolvedValue([]);
   mocks.save.mockImplementation(async (_course: string, payload: Omit<SavedQuizAttempt, 'id' | 'createdAt'>, identity: { id: string }) => ({ ...payload, id: identity.id, createdAt: Date.now() }));
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -84,6 +85,35 @@ it('preserves separate unsubmitted answers across question navigation and reload
   expect(readQuizDraft('alice')?.answerDrafts).toEqual({ short: '첫 문항 초안', subjective: '둘째 문항 초안' });
   await reload(); await click('이어서 풀기'); await click('2');
   expect(container.querySelector('textarea')?.value).toBe('둘째 문항 초안');
+});
+
+it('starts a fresh attempt for the requested dashboard set after the earlier draft is dismissed', async () => {
+  writeQuizDraft(draft());
+  mocks.sets.mockResolvedValue([{ id: 'set', title: '이전 퀴즈', questionType: '단답형', difficulty: '보통', count: 1, questions: [short], materialIds: [] }]);
+  mocks.attempts.mockResolvedValue([{ quizSetId: 'set', scorePercent: 100, answers: [{ studentAnswer: '인출' }] }]);
+  const state = { course: '과목', retryQuizSetId: 'set', fromDashboard: true };
+  await act(async () => root.render(h(MemoryRouter, { initialEntries: [{ pathname: '/quiz', state }] }, h(Quiz))));
+  expect(readQuizDraft('alice')?.attemptId).toBe('attempt-1');
+  await click('지우기');
+  expect(readQuizDraft('alice')).toMatchObject({ activeQuizSetId: 'set', answers: {}, phase: 'quiz' });
+  expect(container.querySelector<HTMLInputElement>('input:not([type])')!.value).toBe('');
+});
+
+it('does not open or save a review passed through browser history by another user', async () => {
+  const state = { course: '이전 사용자 과목', reviewOwnerId: 'bob', reviewQuestions: [short] };
+  await act(async () => root.render(h(MemoryRouter, { initialEntries: [{ pathname: '/quiz', state }] }, h(Quiz))));
+  expect(container.textContent).not.toContain(short.question);
+  expect(readQuizDraft('alice')).toBeNull();
+  expect(mocks.sets).not.toHaveBeenCalled();
+});
+
+it('saves source metadata and shuffled options with the correct answer index on a mixed review', async () => {
+  const reviewSource = { materialIds: ['original'], quizSetId: 'older', questionIndex: 3 };
+  await render([{ id: 'choice', version: 2, type: '객관식', question: '문제', explanation: '풀이', options: ['옳음', '틀림'], answer: 0, reviewSource }]);
+  await click('결과 보기'); await click('미응답 포함 제출');
+  const [saved] = mocks.save.mock.calls[0][1].answers;
+  expect(saved).toMatchObject({ questionId: 'choice', questionVersion: 2, reviewSource });
+  expect(saved.options[saved.answerIndex]).toBe('옳음');
 });
 
 it('records a submitted answer immediately and waits for its pending grade before saving once', async () => {

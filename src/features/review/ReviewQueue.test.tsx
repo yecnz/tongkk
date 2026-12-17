@@ -3,7 +3,8 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ reviews: vi.fn(), flashcards: vi.fn() }));
+const mocks = vi.hoisted(() => ({ reviews: vi.fn(), flashcards: vi.fn(), attempts: vi.fn() }));
+vi.mock('../../services/quizAttempts', () => ({ loadAllQuizAttemptsFromServer: mocks.attempts }));
 vi.mock('../../AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }));
 vi.mock('../../services/reviews', async original => ({ ...await original<typeof import('../../services/reviews')>(), reviewRequest: mocks.reviews }));
 vi.mock('../../services/flashcards', async original => ({ ...await original<typeof import('../../services/flashcards')>(), loadFlashcards: mocks.flashcards }));
@@ -15,6 +16,7 @@ const explanation = { id: 'explain', concept_id: 'concept', title: '설명할 �
 const card = { id: 'memorize', front: '암기할 질문', back: '공개하면 안 되는 카드 정답', due_at: '2020-01-01T00:00:00Z' };
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mocks.reviews.mockReset(); mocks.flashcards.mockReset();
+  mocks.attempts.mockReset().mockResolvedValue([]);
   mocks.reviews.mockResolvedValue({ cards: [explanation] }); mocks.flashcards.mockResolvedValue([card, { ...card, id: 'future', due_at: '2099-01-01T00:00:00Z' }]);
   container = document.createElement('div'); document.body.append(container); root = createRoot(container);
 });
@@ -38,6 +40,18 @@ it('distinguishes an empty review queue from failed requests', async () => {
   expect(container.textContent).toContain('지금 복습할 내용이 없어요');
   expect(container.querySelector('a.workflow-primary')?.getAttribute('href')).toBe('/learn');
   expect(container.querySelector('a[href="/flashcards?from=today"]')).not.toBeNull();
+});
+it('returns a resolved question to the queue after three days without revealing answers', async () => {
+  mocks.reviews.mockResolvedValue({ cards: [] });
+  mocks.flashcards.mockResolvedValue([]);
+  mocks.attempts.mockResolvedValue([false, true].map((isCorrect, i) => ({
+    id: String(i), courseName: '과목', materialIds: [], createdAt: i + 1,
+    answers: [{ questionId: 'question', isCorrect, correctAnswer: '숨긴 답' }],
+  })));
+  await act(async () => root.render(<MemoryRouter><ReviewQueue includeFlashcards /></MemoryRouter>));
+  expect(container.textContent).not.toContain('숨긴 답');
+  expect(container.textContent).not.toContain('지금 복습할 내용이 없어요');
+  expect(container.querySelector('a.workflow-primary')?.getAttribute('href')).toBe('/review?tab=wrong&status=due');
 });
 it('keeps flashcards usable when explanation review loading fails and retries both lists', async () => {
   mocks.reviews.mockRejectedValueOnce(new Error('설명 목록 연결 실패'));
