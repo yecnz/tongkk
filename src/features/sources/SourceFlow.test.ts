@@ -27,6 +27,7 @@ vi.mock('pdfjs-dist', () => ({
 }));
 import SourcePage from './SourcePage';
 import Summary from '../../pages/Summary';
+import { StudyChoices } from '../../components/studyChoices';
 import { SourceCitationContext } from './citationContext';
 import { FormattedAiText } from '../../pages/summary/SummaryContent';
 import { FormattedTutorText } from '../../components/AITutorDrawer';
@@ -88,6 +89,27 @@ function expectPdf(material: CourseMaterial, page: number) {
   expect(container.querySelector('.source-viewer > div')?.scrollTop).toBeGreaterThan((page - 2) * 1000);
 }
 
+it('restores both checked materials after studying a single file and returning to the course list', async () => {
+  const listUrl = '/summary?' + new URLSearchParams({ course: scope.courseName, view: 'upload' });
+  await act(async () => root.render(h(StudyChoices.Provider, { value: new Map<string, unknown>() },
+    h(MemoryRouter, { initialEntries: [listUrl] }, h(Location), h(Summary)))));
+  const rows = () => [...container.querySelectorAll('.summary-material-row')];
+  const checkedNames = () => materials.filter(material => rows().some(row =>
+    row.querySelector('input:checked') && row.querySelector('label')?.textContent?.includes(material.name),
+  )).map(material => material.name);
+  for (const row of rows()) {
+    await act(async () => row.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+  }
+  expect(checkedNames()).toEqual(['1강.pdf', '2강.pdf']);
+  const second = rows().find(row => row.textContent?.includes('2강.pdf'))!;
+  const study = [...second.querySelectorAll('button')].find(button => button.textContent?.trim() === '학습');
+  await act(async () => study!.click());
+  expect(container.querySelector('[data-location]')?.textContent).toContain('view=material&material=b');
+  const back = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('과목 자료로'));
+  await act(async () => back!.click());
+  expect(container.querySelector('[data-location]')?.textContent).toBe(listUrl);
+  expect(checkedNames()).toEqual(['1강.pdf', '2강.pdf']);
+});
 it('opens a rendered summary citation at the named PDF page and returns to that real material screen', async () => {
   await render('/answer', h(FormattedAiText, { content: '## 핵심 개념\n설명입니다. (출처: 2강.pdf, p.8)', template: 'GENERAL' }));
   await openCitation(); expectPdf(materials[1], 8);

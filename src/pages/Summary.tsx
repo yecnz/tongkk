@@ -1,4 +1,5 @@
 import { selectSavedSummary } from '../services/summarySelection';
+import { useStudyChoice } from "../components/studyChoices";
 import { preparationStatusLabel, usePreparationStatuses } from '../features/preparation/usePreparationStatuses';
 import { SourceCitationContext } from "../features/sources/citationContext";
 import { PageHeader } from "../components/PageHeader";
@@ -55,6 +56,8 @@ type UploadFileStatus = {
 };
 
 type LocationState = {
+  originListKey?: string;
+  fromCourseDialog?: boolean;
   selectedCourse?: string;
   fromDashboard?: boolean;
   materialId?: string;
@@ -131,6 +134,10 @@ const URL_TOKEN_TO_VIEW: Record<string, SummaryView> = {
 const SUMMARY_VIEW_DETAIL_KEY = "tongkk:summaryViewDetail";
 
 type SummaryViewDetail = {
+  owner?: string;
+  course?: string;
+  view?: SummaryView;
+  materialId?: string;
   tab?: MaterialDetailTab;
   summaryId?: string;
   template?: SummaryTemplate;
@@ -221,6 +228,11 @@ const RestoreSkeleton = () => {
 };
 
 export default function Summary() {
+  const { state } = useLocation();
+  return <SummaryWorkspace key={state?.originListKey || 'summary'} />;
+}
+
+function SummaryWorkspace() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
@@ -239,11 +251,17 @@ export default function Summary() {
   const urlView = URL_TOKEN_TO_VIEW[searchParams.get("view") || ""];
   const urlMaterialId = searchParams.get("material") || "";
   const restoreFromUrl = !hasHandoff && Boolean(urlCourse);
-  const sessionDetailRef = useRef<SummaryViewDetail>(restoreFromUrl ? readSummaryViewDetail() : {});
-  const sessionDetail = sessionDetailRef.current;
+  const [sessionDetail] = useState<SummaryViewDetail>(() => {
+    if (!restoreFromUrl) return {};
+    const saved = readSummaryViewDetail();
+    if ((saved.owner && saved.owner !== user?.id)
+      || (saved.course && saved.course !== urlCourse) || (saved.view && saved.view !== urlView)
+      || (urlMaterialId && saved.materialId && saved.materialId !== urlMaterialId)) return {};
+    return saved;
+  });
 
   const initialCourse = ((locationState?.selectedCourse || (restoreFromUrl ? urlCourse : "")) || "").trim();
-  const fromDashboardRef = useRef(Boolean(locationState?.selectedCourse?.trim() && locationState?.fromDashboard));
+  const fromDashboardRef = useRef(Boolean(locationState?.fromCourseDialog || (locationState?.selectedCourse?.trim() && locationState?.fromDashboard)));
   const pendingMaterialIdRef = useRef(
     hasHandoff && locationState?.viewMaterial
       ? locationState.materialId || locationState.materialIds?.[0] || ""
@@ -255,13 +273,14 @@ export default function Summary() {
     (hasHandoff && Boolean(locationState?.createSummary)) ||
     (restoreFromUrl && urlView === "templates"),
   );
-  const pendingMaterialDetailTabRef = useRef<MaterialDetailTab>(
+  const [activeMaterialTab, setActiveMaterialTab] = useStudyChoice<MaterialDetailTab>('summary-tab',
     hasHandoff && locationState?.viewMaterial
       ? locationState.materialDetailTab || "original"
       : restoreFromUrl && urlView === "materialDetail"
-        ? sessionDetail.tab || "original"
+        ? locationState?.materialDetailTab || sessionDetail.tab || "original"
         : "original",
   );
+  const pendingMaterialDetailTabRef = useRef(activeMaterialTab);
   const pendingMaterialTutorQuestionRef = useRef(
     hasHandoff && locationState?.viewMaterial ? locationState.tutorQuestion || "" : "",
   );
@@ -275,7 +294,7 @@ export default function Summary() {
     hasHandoff && (locationState?.viewMaterial || locationState?.createSummary)
       ? locationState.materialIds || (locationState.materialId ? [locationState.materialId] : [])
       : restoreFromUrl
-        ? sessionDetail.materialIds || (urlMaterialId ? [urlMaterialId] : [])
+        ? (locationState?.originListKey && urlMaterialId ? [urlMaterialId] : sessionDetail.materialIds || (urlMaterialId ? [urlMaterialId] : []))
         : [],
   );
   const pendingSummaryRef = useRef(
@@ -339,12 +358,14 @@ export default function Summary() {
   // 과목의 기존 요약 목록 — 자료별 "요약 N" 배지와 중복 생성 확인에 쓴다.
   const [summaries, setSummaries] = useState<SavedSummary[]>([]);
   const [activeMaterial, setActiveMaterial] = useState<CourseMaterial | null>(null);
-  const [selectedMaterialIds, setSelectedMaterialIds] = useState<string[]>([]);
+  const [selectedMaterialIds, setSelectedMaterialIds] = useStudyChoice<string[]>('summary-materials', []);
+  const initialSelection = useRef(selectedMaterialIds);
   // 요약 진입 화면의 "요약 설정"(퀴즈 설정처럼)에서 고른 값. 하단 "요약 생성하기"가 이 값으로 바로 생성한다.
-  const [summaryTemplate, setSummaryTemplate] = useState<SummaryTemplate>(readLastSummaryTemplate);
+  const [lastTemplate] = useState(readLastSummaryTemplate);
+  const [summaryTemplate, setSummaryTemplate] = useStudyChoice<SummaryTemplate>('summary-template', lastTemplate);
   // 요약 종류는 사용자가 직접 고르기 전까지 미선택 상태로 둔다(기본값으로 무심코 생성하는 것 방지).
-  const [templatePicked, setTemplatePicked] = useState(false);
-  const [summaryPageRange, setSummaryPageRange] = useState("");
+  const [templatePicked, setTemplatePicked] = useStudyChoice('summary-picked', false);
+  const [summaryPageRange, setSummaryPageRange] = useStudyChoice('summary-pages', '');
   const [summaryFocusPrompt, setSummaryFocusPrompt] = useState("");
   // 같은 자료·템플릿 요약이 이미 있을 때 "기존 요약 보기 / 새로 생성"을 묻는 모달.
   const summaryCommandRef = useRef(false);
@@ -357,7 +378,6 @@ export default function Summary() {
   useEffect(() => {
     if (view === "materialDetail" && materialDetailInitialTab === "summary") maybeShow("summary-result");
   }, [view, materialDetailInitialTab, maybeShow]);
-  const [activeMaterialTab, setActiveMaterialTab] = useState<MaterialDetailTab>("original");
   const [materialDetailTutorQuestion, setMaterialDetailTutorQuestion] = useState("");
   const [materialDetailReviewContext, setMaterialDetailReviewContext] = useState("");
   const [materialDetailReviewTitle, setMaterialDetailReviewTitle] = useState("");
@@ -379,7 +399,7 @@ export default function Summary() {
     setUploading(false);
     setIsExtracting(false);
     setExtractError("");
-  }, [user?.id, selectedCourse]);
+  }, [user?.id, selectedCourse, setSelectedMaterialIds]);
   const [agentThreadId, setAgentThreadId] = useState("");
   const [resultBackView, setResultBackView] = useState<SummaryView>("templates");
   // 마지막 요약 생성 인자 — 실패 시 재시도용.
@@ -534,8 +554,10 @@ export default function Summary() {
           }
         }
 
-        // 기본은 아무것도 선택하지 않는다. 요약할 자료는 사용자가 직접 고른다.
-        setSelectedMaterialIds(prev => prev.filter(id => nextMaterials.some(material => material.id === id)));
+        const previousSelection = initialSelection.current;
+        initialSelection.current = [];
+        setSelectedMaterialIds(prev => (prev.length ? prev : previousSelection)
+          .filter(id => nextMaterials.some(material => material.id === id)));
 
         // URL에서 자료 목록을 복원하거나, 자료 상세·요약 복원이 실패한 경우(자료 삭제 등)의 안전 착지.
         if (pendingViewRef.current) {
@@ -557,14 +579,14 @@ export default function Summary() {
     return () => {
       ignore = true;
     };
-  }, [user, selectedCourse]);
+  }, [user, selectedCourse, setSelectedMaterialIds]);
 
   // 보던 화면을 URL(위치)과 세션(세부)에 반영해 새로고침/딥링크 복원을 지원한다.
   // state -> URL/세션 단방향 동기화이며, replace로 갱신해 히스토리를 더럽히지 않는다.
   useEffect(() => {
     // 게스트는 아래 가드의 <Navigate>가 대시보드로 보내는 중 — 여기서 setSearchParams(replace)를
     // 호출하면 같은 커밋의 리다이렉트를 덮어써 /summary에 갇히므로 동기화를 건너뛴다.
-    if (!user) return;
+    if (!user || restoringFromUrl) return;
     if (!selectedCourse) {
       if (searchParams.toString()) setSearchParams(new URLSearchParams(), { replace: true });
       clearSummaryViewDetail();
@@ -578,11 +600,14 @@ export default function Summary() {
       nextParams.set("material", activeMaterial.id);
     }
     if (searchParams.toString() !== nextParams.toString()) {
-      setSearchParams(nextParams, { replace: true });
+      const state = locationState?.originListKey ? { originListKey: locationState.originListKey }
+        : locationState?.fromCourseDialog ? { fromCourseDialog: true } : undefined;
+      setSearchParams(nextParams, { replace: true, state });
     }
 
     // 세부 UI는 세션에 저장. 요약 생성 중에도 식별자만 저장하고 본문(휘발성)은 저장하지 않는다.
     writeSummaryViewDetail({
+      owner: user.id, course: selectedCourse, view, materialId: activeMaterial?.id,
       tab: activeMaterialTab,
       summaryId: activeSummaryId || undefined,
       template: selectedTemplate || undefined,
@@ -590,7 +615,7 @@ export default function Summary() {
     });
     // searchParams/setSearchParams는 비교·갱신용이며 stable하므로 의존성에서 제외한다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, selectedCourse, activeMaterial?.id, activeMaterialTab, activeSummaryId, selectedTemplate, selectedMaterialIds]);
+  }, [restoringFromUrl, view, selectedCourse, activeMaterial?.id, activeMaterialTab, activeSummaryId, selectedTemplate, selectedMaterialIds]);
 
   // 대시보드 "이어서 하기"용으로 마지막에 보던 자료·요약을 저장한다(같은 값이면 저장 생략).
   useEffect(() => {
@@ -800,7 +825,8 @@ export default function Summary() {
       setPendingMaterialDelete(null);
       // 상세 화면에서 지웠다면 더 볼 자료가 없으므로 목록(또는 대시보드 출발이면 대시보드)으로 돌아간다.
       if (view === "materialDetail" && activeMaterial?.id === material.id) {
-        if (fromDashboardRef.current) navigate(pageRoutes["대시보드"]);
+        if (locationState?.originListKey || locationState?.fromCourseDialog) navigate(-1);
+        else if (fromDashboardRef.current) navigate(pageRoutes["대시보드"]);
         else setView("upload");
       }
       showToast("자료를 삭제했습니다.", "info");
@@ -1034,6 +1060,23 @@ export default function Summary() {
     setResultBackView("upload");
     setView("summaryResult");
   };
+
+  function openListMaterial(material: CourseMaterial, tab: MaterialDetailTab) {
+    // Keep multi-selection and scroll in the original history entry.
+    if (!isExtracting && !uploading && !isSummarizing && !textMaterialContent && !textMaterialTitle && !summaryFocusPrompt) {
+      const params = new URLSearchParams({ course: selectedCourse, view: 'material', material: material.id });
+      navigate('/summary?' + params, { state: { originListKey: location.key, materialDetailTab: tab } });
+      return;
+    }
+    // Avoid unmounting a running upload or an unsaved editor.
+    setActiveMaterial(material);
+    setMaterialDetailInitialTab(tab);
+    setMaterialDetailTutorQuestion("");
+    setMaterialDetailReviewContext("");
+    setMaterialDetailReviewTitle("");
+    setMaterialDetailBackToList(true);
+    setView("materialDetail");
+  }
 
   const handleGoToQuiz = () => {
     navigate(pageRoutes["퀴즈 생성"], {
@@ -1312,7 +1355,8 @@ export default function Summary() {
             onBack={() => {
               // 목록을 거쳐 들어왔으면 강의 자료 목록(upload 뷰)으로, 대시보드에서
               // 곧장 진입(딥링크)했으면 대시보드로 돌아간다.
-              if (materialDetailBackToList && selectedCourse) setView("upload");
+              if (locationState?.originListKey || locationState?.fromCourseDialog) navigate(-1);
+              else if (materialDetailBackToList && selectedCourse) setView("upload");
               else if (fromDashboardRef.current) navigate(pageRoutes["대시보드"]);
               else setView("upload");
             }}
@@ -1324,7 +1368,7 @@ export default function Summary() {
             initialTutorQuestion={materialDetailTutorQuestion}
             reviewContext={materialDetailReviewContext}
             reviewTitle={materialDetailReviewTitle}
-            relatedMaterials={materials.filter(material => selectedMaterialIds.includes(material.id))}
+            relatedMaterials={materialDetailBackToList ? [] : materials.filter(material => selectedMaterialIds.includes(material.id))}
             onSelectRelatedMaterial={handleSelectRelatedMaterial}
             onTabChange={setActiveMaterialTab}
             onRequestDelete={() => requestDeleteMaterial(activeMaterial)}
@@ -1481,14 +1525,7 @@ export default function Summary() {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setActiveMaterial(linkedMaterial);
-                                      setSelectedMaterialIds([linkedMaterial.id]);
-                                      setMaterialDetailInitialTab("original");
-                                      setMaterialDetailTutorQuestion("");
-                                      setMaterialDetailReviewContext("");
-                                      setMaterialDetailReviewTitle("");
-                                      setMaterialDetailBackToList(true);
-                                      setView("materialDetail");
+                                      openListMaterial(linkedMaterial, "original");
                                     }}
                                     style={{ padding: "6px 9px", borderRadius: 8, border: "1px solid color-mix(in srgb, var(--color-cyan) 20%, transparent)", background: "var(--color-tint-cyan)", color: CYAN, fontSize: 11, fontWeight: 800, cursor: "pointer" }}
                                   >
@@ -1572,24 +1609,14 @@ export default function Summary() {
                           <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: 14, fontWeight: 600, color: "var(--color-text-strong)" }}>{material.name}</span>
                         </label>
                         {statusLabel && <button type="button" className="workflow-badge" data-state={status?.failed ? "failed" : undefined} onClick={e => {
-                          e.stopPropagation(); setActiveMaterial(material); setSelectedMaterialIds([material.id]);
-                          setMaterialDetailInitialTab('original'); setMaterialDetailTutorQuestion('');
-                          setMaterialDetailReviewContext(''); setMaterialDetailReviewTitle('');
-                          setMaterialDetailBackToList(true); setView('materialDetail');
+                          e.stopPropagation(); openListMaterial(material, "original");
                         }} title="자동 준비 결과 확인">{statusLabel} →</button>}
                         {materialSummaryCount > 0 && (
                           <button
                             type="button"
                             onClick={e => {
                               e.stopPropagation();
-                              setActiveMaterial(material);
-                              setSelectedMaterialIds([material.id]);
-                              setMaterialDetailInitialTab("summary");
-                              setMaterialDetailTutorQuestion("");
-                              setMaterialDetailReviewContext("");
-                              setMaterialDetailReviewTitle("");
-                              setMaterialDetailBackToList(true);
-                              setView("materialDetail");
+                              openListMaterial(material, "summary");
                             }}
                             title="이 자료의 기존 요약 보기"
                             style={{
@@ -1608,15 +1635,7 @@ export default function Summary() {
                           type="button"
                           onClick={e => {
                             e.stopPropagation();
-                            setActiveMaterial(material);
-                            setSelectedMaterialIds([material.id]);
-                            // 학습은 공부 목적이므로 요약이 있으면 요약 탭부터, 없으면 원본 탭으로 연다.
-                            setMaterialDetailInitialTab(materialSummaryCount > 0 ? "summary" : "original");
-                            setMaterialDetailTutorQuestion("");
-                            setMaterialDetailReviewContext("");
-                            setMaterialDetailReviewTitle("");
-                            setMaterialDetailBackToList(true);
-                            setView("materialDetail");
+                            openListMaterial(material, materialSummaryCount > 0 ? "summary" : "original");
                           }}
                           style={{
                             height: 26,

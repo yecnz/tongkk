@@ -9,6 +9,7 @@ import { learningRequest, type LearningSession as Session, type Scopes } from '.
 import SelectField from '../../components/SelectField';
 import { PageRangeField } from '../../components/PageRangeField';
 import SuggestedRanges from '../../components/SuggestedRanges';
+import { useStudyChoice } from '../../components/studyChoices';
 import LearningResume from './LearningResume';
 import LearningLink from './LearningLink';
 import { useLearningNavigation } from './navigation';
@@ -19,14 +20,14 @@ export default function LearningSetup() {
   const navigate = useNavigate();
   const [query] = useSearchParams();
   const [courses, setCourses] = useState<CourseRecord[]>([]);
-  const [course, setCourse] = useState(query.get('course') || '');
+  const [course, setCourse] = useStudyChoice('course', query.get('course') || '');
   const [materials, setMaterials] = useState<CourseMaterial[]>([]);
-  const [material, setMaterial] = useState(query.get('material') || '');
+  const [material, setMaterial] = useStudyChoice('material', query.get('material') || '');
   const [scopes, setScopes] = useState<Scopes | null>(null);
-  const [range, setRange] = useState(query.get('pages') || '');
-  const [familiarity, setFamiliarity] = useState('attended');
-  const [minutes, setMinutes] = useState(15);
-  const [count, setCount] = useState(2);
+  const [range, setRange] = useStudyChoice('range', query.get('pages') || '');
+  const [familiarity, setFamiliarity] = useStudyChoice('familiarity', 'attended');
+  const [minutes, setMinutes] = useStudyChoice('minutes', 15);
+  const [count, setCount] = useStudyChoice('count', 2);
   const [busy, setBusy] = useState(false);
   const [coursesLoading, setCoursesLoading] = useState(true);
   const [materialsLoading, setMaterialsLoading] = useState(false);

@@ -1,5 +1,7 @@
-import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigationType } from "react-router-dom";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from "react";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { StudyChoices } from "./components/studyChoices";
+import { useStudyScroll } from "./components/useStudyScroll";
 import { AuthProvider, useAuth } from "./AuthContext";
 import { AuthGateProvider } from "./AuthGateContext";
 import { CourseProvider } from "./CourseContext";
@@ -67,17 +69,14 @@ function ThemeSync() {
   return null;
 }
 
+function StudyHistory({ children }: { children: ReactNode }) {
+  const [entries] = useState(() => new Map<string, unknown>());
+  return <StudyChoices.Provider value={entries}>{children}</StudyChoices.Provider>;
+}
+
 function AppShell() {
   const { user, loading } = useAuth();
-  const { pathname, hash } = useLocation();
-  const navigationType = useNavigationType();
-  const lastPage = useRef(pathname);
-  useLayoutEffect(() => {
-    if (lastPage.current !== pathname && navigationType !== "POP" && !hash) {
-      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-    }
-    lastPage.current = pathname;
-  }, [pathname, hash, navigationType]);
+  useStudyScroll(user?.id || 'guest');
 
   if (loading) {
     return (
@@ -90,6 +89,7 @@ function AppShell() {
   return (
     <CourseProvider>
       <LearningContextProvider key={user?.id || 'guest'}>
+      <StudyHistory>
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/calendar" element={<Calendar />} />
@@ -110,6 +110,7 @@ function AppShell() {
         <Route path="/mypage" element={<MyPage />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
+      </StudyHistory>
       <LearningMateHost />
       </LearningContextProvider>
     </CourseProvider>
