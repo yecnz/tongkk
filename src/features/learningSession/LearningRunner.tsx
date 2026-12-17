@@ -197,7 +197,8 @@ export default function LearningRunner({ id, userId, onCompletedChange, introCon
           </Card>
         </aside>
       </div>}
-    {ended && <><LearningResults results={session.result} actions={completionActions} /><LearningHistory sessionId={id} /></>}
+    {ended && <><LearningResults results={session.result} actions={completionActions}
+      nextRange={courseName ? `/learn?${new URLSearchParams({ course: courseName, material: session.material_id })}` : '/learn'} /><LearningHistory sessionId={id} /></>}
     {!ended && <details className="learning-session-menu"><summary>학습 관리</summary><div className="learning-row">
       {permits('pause') && <button type="button" disabled={blocked} onClick={() => { void act('pause'); }}>저장하고 잠시 중단</button>}
       {permits('finish') && <button type="button" disabled={blocked} onClick={() => { void act('finish'); }}>여기까지 학습 마치기</button>}

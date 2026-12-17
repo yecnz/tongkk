@@ -104,7 +104,8 @@ function PathEditor({ id, userId }: { id: string; userId: string }) {
         <p className="workflow-muted">각 챕터에서 핵심 개념 2개를 설명하고 확인 문제를 풉니다. 모든 확인 활동을 마친 세션만 진도에 반영하며, 장기 이해를 뜻하지는 않습니다.</p>
         <div className="workflow-actions"><button type="button" className={dirty ? 'workflow-primary' : 'workflow-button'} disabled={locked || !dirty || !path.title.trim() || !path.chapters.some(c => c.included) || path.chapters.some(c => !c.title.trim())} onClick={() => { void save(); }}>{busy ? '처리 중…' : '변경 저장'}</button>
           <button type="button" className="workflow-button" disabled={locked || !dirty} onClick={() => { setPath(JSON.parse(saved)); setError(''); }}>편집 되돌리기</button>
-          {progress!.next && <button type="button" className="workflow-primary" disabled={locked || dirty} onClick={() => { void start(progress!.next!.id); }}>다음 챕터 학습 →</button>}</div>
+          {progress!.next && <button type="button" className="workflow-primary" disabled={locked || dirty} onClick={() => { void start(progress!.next!.id); }}>다음 챕터 학습 →</button>}
+          {!dirty && progress!.total > 0 && progress!.completed === progress!.total && <Link to="/review?tab=today" className="workflow-button workflow-primary">오늘 복습으로 이동</Link>}</div>
         {loading && <p role="status">최신 학습 진도를 확인하는 중…</p>}
         {dirty && <p className="workflow-muted">편집 초안은 이 브라우저에 보관됩니다. 학습 전에 변경 저장을 눌러 주세요.</p>}
         {notice && <p role="status">{notice}</p>}
@@ -216,7 +217,7 @@ export default function StudyPaths() {
   const { user } = useAuth();
   const [params] = useSearchParams();
   const id = params.get('path');
-  return <LearningLayout active="학습 코스"><div className="workflow-page-heading"><h1>학습 코스</h1><p className="workflow-muted">여러 강의자료를 순서대로 학습하고 이어가세요.</p></div>
+  return <LearningLayout active="학습 코스"><div className="workflow-page-heading"><h1>학습 코스</h1></div>
     {!user ? <p><Link to="/auth">로그인</Link>하면 내 자료로 학습 코스를 만들 수 있어요.</p> : id ? <PathEditor key={`${user.id}:${id}`} id={id} userId={user.id} /> : <PathList key={user.id} />}
   </LearningLayout>;
 }

@@ -1,6 +1,7 @@
 import { DeleteConfirmDialog } from '../../components/DeleteConfirmDialog';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useStudyChoice } from '../../components/studyChoices';
 import { useAuth } from '../../AuthContext';
 import { Card } from '../../common';
 import CustomSelect from '../../components/CustomSelect';
@@ -36,7 +37,7 @@ function Workspace({ userId }: { userId: string }) {
   const [materials, setMaterials] = useState<CourseMaterial[]>([]);
   const [materialId, setMaterialId] = useState(recovery.initial?.materialId || '');
   const [drafts, setDrafts] = useState<Draft[]>(recovery.initial?.drafts || []);
-  const [mode, setMode] = useState<'review' | 'create' | 'library'>(!requestedCard && recovery.initial?.drafts.length ? 'create' : 'review');
+  const [mode, setMode] = useStudyChoice<'review' | 'create' | 'library'>('flashcard-tab', !requestedCard && recovery.initial?.drafts.length ? 'create' : 'review');
   const materialCourse = useRef(courseId);
   const [revealed, setRevealed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -127,18 +128,19 @@ function Workspace({ userId }: { userId: string }) {
       <h2>{cards.length ? '지금 복습할 카드를 모두 확인했어요' : mode === 'library' ? '아직 저장한 카드가 없어요' : '첫 암기 카드를 만들어 보세요'}</h2>
       <p className="workflow-muted">{cards.length ? '내 카드에서 다음 복습 날짜를 확인할 수 있어요.' : '강의자료로 카드를 만들거나 오답 문항을 가져올 수 있어요.'}</p>
       <div className="workflow-actions">
-        <button type="button" className="workflow-button workflow-primary" onClick={() => setMode('create')}>카드 만들기</button>
+        {cards.length > 0 && <LearningLink className="workflow-button workflow-primary" to="/review?tab=today">오늘 복습으로 돌아가기</LearningLink>}
+        <button type="button" className={cards.length ? "workflow-button" : "workflow-button workflow-primary"} onClick={() => setMode('create')}>카드 만들기</button>
         <LearningLink className="workflow-link" to="/review?tab=wrong">오답 문항에서 가져오기</LearningLink>
       </div>
     </div>
   </Card>;
   const showCounts = !loading && !loadError;
   return <div className="workflow-surface flashcards-workspace">
-    <div className="workflow-page-heading"><h1>암기 카드</h1><p className="workflow-muted">하루 5분, 배운 내용을 오래 기억해요.</p></div>
+    <div className="workflow-page-heading"><h1>암기 카드</h1></div>
     <nav className="workflow-tabs" aria-label="암기 카드 보기">{([['review', showCounts ? `오늘 복습 ${queue.length}` : '오늘 복습'], ['create', '카드 만들기'], ['library', showCounts ? `내 카드 ${cards.length}` : '내 카드']] as const).map(([value, label]) =>
       <button type="button" key={value} disabled={busy || !!pendingRating} aria-pressed={mode === value} onClick={() => { setMode(value); setError(''); setNotice(''); }}>{label}</button>)}</nav>
     <div className="workflow-stack">
-    {fromToday && <LearningLink className="workflow-link" to="/review?tab=today">오늘 복습으로 돌아가기</LearningLink>}
+    {fromToday && (mode !== 'review' || current || !cards.length) && <LearningLink className="workflow-link" to="/review?tab=today">오늘 복습으로 돌아가기</LearningLink>}
     {(loadError || (materialError && mode === 'create')) && <div className="learning-notice learning-error" role="alert">{loadError || materialError} <button type="button" disabled={busy} onClick={() => { if (discardDrafts()) setRetry(value => value + 1); }}>다시 불러오기</button></div>}
     {!removeId && error && <div className="learning-notice learning-error" role="alert">{error}</div>}
     {recovery.error && <p className="learning-notice learning-error" role="alert">{recovery.error}</p>}
@@ -150,7 +152,7 @@ function Workspace({ userId }: { userId: string }) {
           <article className="flashcard-study-card" data-side={revealed ? 'answer' : 'question'} aria-label={revealed ? '답 카드' : '질문 카드'}>
             <div className="flashcard-face"><p className="flashcard-label">질문</p><Markdown text={current.front} /></div>
             {revealed ? <div className="flashcard-answer" ref={answerRef} tabIndex={-1} role="region" aria-label="답"><p className="flashcard-label">답</p><Markdown text={current.back} /></div>
-              : <div className="flashcard-reveal"><p className="workflow-muted">답을 먼저 떠올려 보세요.</p><button type="button" className="workflow-primary" onClick={() => setRevealed(true)}>답 확인하기</button></div>}
+              : <div className="flashcard-reveal"><button type="button" className="workflow-primary" onClick={() => setRevealed(true)}>답 확인하기</button></div>}
           </article>
           <p className="flashcard-announcement" role="status">{revealed ? '답을 공개했어요.' : ''}</p>
           {revealed && <>

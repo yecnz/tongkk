@@ -30,6 +30,16 @@ it('combines due explanation and memorization tasks in order without revealing c
   expect(container.querySelectorAll('a.workflow-primary')).toHaveLength(1);
   expect(container.querySelector('a.workflow-primary')).toBe(links[0]);
 });
+it('expands long queues in batches and keeps one primary action', async () => {
+  mocks.flashcards.mockResolvedValue(Array.from({ length: 11 }, (_, i) => ({ ...card, id: String(i) })));
+  await act(async () => root.render(<MemoryRouter><ReviewQueue includeFlashcards /></MemoryRouter>));
+  expect(container.querySelectorAll('article')).toHaveLength(10);
+  const more = [...container.querySelectorAll('button')].find(button => button.textContent === '복습 2개 더 보기');
+  await act(async () => more!.click());
+  expect(container.querySelectorAll('article')).toHaveLength(12);
+  expect(container.querySelectorAll('a.workflow-primary')).toHaveLength(1);
+  expect(container.textContent).not.toContain('더 보기');
+});
 it('distinguishes an empty review queue from failed requests', async () => {
   mocks.reviews.mockResolvedValue({ cards: [] });
   mocks.flashcards.mockRejectedValueOnce(new Error('연결 실패')).mockResolvedValue([]);

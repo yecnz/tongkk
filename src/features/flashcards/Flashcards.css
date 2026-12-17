@@ -14,7 +14,7 @@
 .flashcard-answer:focus { outline: none; }
 .flashcard-answer:focus-visible { outline: 2px solid var(--color-cyan-deep); outline-offset: -6px; }
 .flashcards-workspace :is(.flashcard-answer, .flashcard-library-answer, .flashcard-draft-answer) > .flashcard-label { color: var(--color-cyan-deep); }
-.flashcard-reveal { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding: 0 32px 28px; }
+.flashcard-reveal { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 16px; padding: 0 32px 28px; }
 .flashcard-reveal > button { min-width: 150px; min-height: 44px; }
 .flashcard-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .flashcard-assessment { display: flex; flex-direction: column; gap: 12px; padding: 4px 0; }

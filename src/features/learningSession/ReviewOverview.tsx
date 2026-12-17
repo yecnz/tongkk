@@ -26,7 +26,7 @@ export default function ReviewOverview({ variant = 'dashboard' }: { variant?: 'd
   const ratio = (correct: number, total: number) => total ? `${correct}/${total}회` : '아직 기록 없음';
   return <Card className="learning-resume" role="region" aria-label="복습 현황">
     <div className="learning-resume-heading"><div><h2>{variant === 'stats' ? '학습과 기억 유지' : variant === 'all' ? '내 복습 목록' : '오늘 복습'}</h2>
-      <p>{variant === 'stats' ? '학습 직후와 복습 결과를 비교해 주세요.' : '개념을 설명하고 확인 문제를 풀어 주세요.'}</p></div>
+      </div>
       {variant !== 'all' && <Link to="/review?tab=today" className="learning-resume-start">복습 관리 →</Link>}</div>
     {error ? <div className="learning-resume-error" role="alert">{error}<button type="button" onClick={() => setRetry(value => value + 1)}>다시 불러오기</button></div>
       : !data ? <p role="status">불러오는 중…</p> : <>

@@ -144,6 +144,6 @@ export default function RecallInput({ session, userId, busy, disabled, onSave, o
     </p>
     {help && <fieldset className="learning-recall-help" aria-label="작성 중 도움말" disabled={busy || disabled || submitting}>{help}</fieldset>}
     <div className="learning-actions learning-recall-submit"><button type="button" className="primary" disabled={busy || disabled || submitting || composing || conflict || !text.trim()} onClick={() => { void submit(); }}>설명 제출</button>
-      <span className="learning-caption">제출한 설명을 피드백과 비교해요.</span></div>
+    </div>
   </>;
 }

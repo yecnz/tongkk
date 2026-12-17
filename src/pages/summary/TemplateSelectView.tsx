@@ -20,7 +20,7 @@ type SummaryRangeSettingsProps = {
 export function SummaryRangeSettings({ pageRange, onRange, focusPrompt, onFocus, pageHint, error, disabledHint }: SummaryRangeSettingsProps) {
   return <div className="workflow-surface workflow-stack">
     <PageRangeField value={disabledHint ? "" : pageRange} onChange={onRange} disabled={Boolean(disabledHint)} error={error}
-      hint={disabledHint || (pageHint ? `${pageHint} · 비워 두면 전체 범위를 사용해요.` : undefined)} />
+      hint={disabledHint || pageHint} />
     <label className="workflow-field">
       집중할 내용 (선택)
       <textarea value={focusPrompt} onChange={event => onFocus(event.target.value)}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Card } from '../../common';
+import { useStudyChoice } from '../../components/studyChoices';
 import { useAuth } from '../../AuthContext';
 import { reviewRequest, type ReviewCard } from '../../services/reviews';
 import { workflowRequest, WorkflowError } from '../../services/workflow';
@@ -9,6 +10,8 @@ import Markdown from '../learningSession/LearningMarkdown';
 import { reviewTasks, reviewTaskUrl } from './reviewTasks';
 import { loadAllQuizAttemptsFromServer } from '../../services/quizAttempts';
 import { buildWrongEntries, dueWrongEntries } from './wrongEntries';
+
+const PAGE_SIZE = 10;
 
 function Row({ card, primary, refresh }: { card: ReviewCard; primary: boolean; refresh: () => void }) {
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
@@ -39,7 +42,9 @@ export default function ReviewQueue({ day, includeFlashcards = false }: { day?: 
   const { user } = useAuth();
   const userId = user?.id;
   const [cards, setCards] = useState<ReviewCard[]>([]); const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true); const [retry, setRetry] = useState(0); const [all, setAll] = useState(false);
+  const [loading, setLoading] = useState(true); const [retry, setRetry] = useState(0);
+  const [all, setAll] = useStudyChoice('review-show-all', false);
+  const [visible, setVisible] = useStudyChoice('review-visible', PAGE_SIZE);
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]); const [flashcardError, setFlashcardError] = useState('');
   const [checks, setChecks] = useState<{ count: number; failed: boolean } | null>(null);
   const includeChecks = includeFlashcards && !day;
@@ -77,10 +82,10 @@ export default function ReviewQueue({ day, includeFlashcards = false }: { day?: 
       {includeFlashcards && !loading && !error && !flashcardError && tasks.length > 0 &&
         <span className="workflow-meta">설명 복습 {cards.length}개 · 암기 카드 {tasks.length - cards.length}개</span>}
     </div>
-    {!day && <label className="workflow-check"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} />예정·일시 정지된 설명 복습도 보기</label>}
+    {!day && <label className="workflow-check"><input type="checkbox" checked={all} onChange={e => { setAll(e.target.checked); setVisible(PAGE_SIZE); }} />예정·일시 정지된 설명 복습도 보기</label>}
     {(error || flashcardError) && <p role="alert">{[error, flashcardError].filter(Boolean).join(' ')} <button type="button" onClick={() => setRetry(n => n + 1)}>다시 불러오기</button></p>}
     {includeChecks && checks?.failed && <p role="alert">오답 복습을 불러오지 못했어요. <button type="button" onClick={() => setRetry(n => n + 1)}>다시 불러오기</button></p>}
-    {loading ? <p role="status" className="workflow-muted">복습을 불러오는 중…</p> : tasks.map(task => task.kind === 'explanation'
+    {loading ? <p role="status" className="workflow-muted">복습을 불러오는 중…</p> : tasks.slice(0, visible).map(task => task.kind === 'explanation'
       ? <Row key={`review:${task.card.id}:${task.card.revision}`} card={task.card} primary={first === task} refresh={() => setRetry(n => n + 1)} />
       : <article key={`flashcard:${task.card.id}`} className="workflow-item">
           <div className="workflow-card-heading">
@@ -90,6 +95,9 @@ export default function ReviewQueue({ day, includeFlashcards = false }: { day?: 
           <Markdown text={task.card.front} />
           <Link className={first === task ? 'workflow-button workflow-primary' : 'workflow-button'} to={reviewTaskUrl(task)}>카드로 복습하기</Link>
         </article>)}
+    {!loading && visible < tasks.length && <button type="button" className="workflow-button" onClick={() => setVisible(n => n + PAGE_SIZE)}>
+      복습 {Math.min(PAGE_SIZE, tasks.length - visible)}개 더 보기
+    </button>}
     {includeChecks && checks && checks.count > 0 && <article className="workflow-item">
       <span className="workflow-badge">퀴즈 복습</span>
       <h3>해결한 오답 {checks.count}문항</h3>
