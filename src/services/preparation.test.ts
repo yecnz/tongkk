@@ -13,6 +13,15 @@ it('does not schedule model work unless the user chose preparation', async () =>
   expect(await prepareUploadedMaterials('강의', [{ id: 'm', name: '자료' }], [])).toBe('');
   expect(mocks.request).not.toHaveBeenCalled();
 });
+
+it('guides long uploads to on-demand ranges without retries or a failed upload notice', async () => {
+  mocks.request.mockRejectedValueOnce(new WorkflowError('길이 제한', 422, 'SOURCE_LIMIT'));
+  const message = await prepareUploadedMaterials('강의', [{ id: 'long', name: '강의자료' }], ['quiz', 'pack']);
+  expect(mocks.request).toHaveBeenCalledTimes(1);
+  expect(message).toContain('추천 범위');
+  expect(message).not.toContain('못했어요');
+  expect(message).not.toContain('예약했어요');
+});
 it('preserves successful uploads and continues other preparation requests after a failure', async () => {
   mocks.courses.mockResolvedValue([{ id: 'course', name: '강의' }]);
   mocks.request.mockRejectedValueOnce(new Error('scope')).mockResolvedValueOnce({ id: 'prepared' });

@@ -1,6 +1,6 @@
 import ReviewOverview from "./ReviewOverview";
 import LearningHistory from './LearningHistory';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card } from '../../common';
 import { fetchCourses, type CourseRecord } from '../../services/courses';
@@ -8,10 +8,11 @@ import { loadCourseMaterialsFromServer, type CourseMaterial } from '../../servic
 import { learningRequest, type LearningSession as Session, type Scopes } from '../../services/learningSessions';
 import SelectField from '../../components/SelectField';
 import { PageRangeField } from '../../components/PageRangeField';
+import SuggestedRanges from '../../components/SuggestedRanges';
 import LearningResume from './LearningResume';
 import LearningLink from './LearningLink';
 import { useLearningNavigation } from './navigation';
-import { formatLearningNumbers, learningPageNumbers, MAX_LEARNING_SCOPE_INPUT, resolveLearningScope } from '../../utils/learningScope';
+import { formatLearningNumbers, learningPageNumbers, MAX_LEARNING_SCOPE_INPUT, rangeKey, resolveLearningScope, suggestLearningRanges } from '../../utils/learningScope';
 import './LearningSetup.css';
 
 export default function LearningSetup() {
@@ -70,7 +71,10 @@ export default function LearningSetup() {
 
   const selection = scopes ? resolveLearningScope(range, scopes) : null;
   const pageNumbers = scopes ? learningPageNumbers(scopes) : [];
-  const scopeSummary = !selection ? '자료 선택 전' : selection.all ? '전체 자료' : selection.count
+  const ranges = useMemo(() => scopes ? suggestLearningRanges(scopes) : [], [scopes]);
+  const selectedRange = ranges.find(r => r.key === rangeKey(selection?.scope));
+  const needsRange = ranges.length > 0 && !range.trim();
+  const scopeSummary = !selection ? '자료 선택 전' : needsRange ? '범위 선택 전' : selection.all ? '전체 자료' : selection.count
     ? `${selection.count}${selection.mode === 'pages' ? '페이지' : '개 구간'} 선택` : '범위 입력 중';
   const loading = coursesLoading || materialsLoading || scopeLoading;
   const settingsDisabled = busy || Boolean(pending.current);
@@ -104,14 +108,10 @@ export default function LearningSetup() {
   }
 
   return <>
-    <div className="workflow-page-heading">
-      <h1>설명 학습</h1>
-      <p className="workflow-muted">기억나는 내용을 내 말로 설명하고, 놓친 부분을 확인해요.</p>
-    </div>
+    <div className="workflow-page-heading"><h1>설명 학습</h1></div>
     <div className="learning-grid learning-setup" aria-label="학습 설정">
       <Card className="learning-card" role="region" aria-labelledby="learning-material-title">
-        <div className="learning-section-heading"><div><h2 id="learning-material-title">학습 자료</h2>
-          <p className="learning-caption">과목과 자료를 고르면 학습 범위를 지정할 수 있어요.</p></div></div>
+        <div className="learning-section-heading"><h2 id="learning-material-title">학습 자료</h2></div>
         <div className="learning-fields">
           <SelectField label="과목" value={course} placeholder="과목 선택" options={courses.map(c => ({ value: c.name, label: c.name }))}
             disabled={settingsDisabled || coursesLoading || !courses.length} onChange={value => { setCourse(value); setMaterial(''); setRange(''); setError(''); }} />
@@ -126,14 +126,18 @@ export default function LearningSetup() {
           <LearningLink to={`/summary?${new URLSearchParams({ course, view: 'upload' })}`} className="workflow-button workflow-primary">자료 올리기 →</LearningLink></div>}
         {scopes && <>
           <div className="learning-range-field">
-            <PageRangeField idPrefix="learning-scope" label={pageNumbers.length ? '페이지 범위' : '원문 구간 범위'}
+            <SuggestedRanges ranges={ranges} selected={selection?.scope} disabled={settingsDisabled}
+              onSelect={value => { setRange(value); setError(''); }} />
+            {selectedRange?.progress && selectedRange.progress.status !== 'completed' && !settingsDisabled &&
+              <LearningLink className="workflow-link" to={`/learn/${selectedRange.progress.session_id}`}>이 범위 이어서 학습 →</LearningLink>}
+            <PageRangeField idPrefix="learning-scope" label={selection?.mode === 'pages' ? '페이지 범위' : '원문 구간 범위'}
               value={range} onChange={value => { setRange(value); setError(''); }}
-              maxLength={MAX_LEARNING_SCOPE_INPUT} disabled={settingsDisabled} error={selection?.error}
+              maxLength={MAX_LEARNING_SCOPE_INPUT} disabled={settingsDisabled} error={needsRange ? '' : selection?.error}
               describedBy="learning-scope-count" hint={pageNumbers.length
-                ? `${pageNumbers.length}페이지 · 입력 가능: ${formatLearningNumbers(pageNumbers)}. 공란이나 ‘전체’는 자료 전체예요.`
-                : `페이지 정보가 없는 자료예요. 원문 구간 1-${scopes.units.length}을 입력하거나 공란으로 전체를 선택하세요.`} />
-            <div id="learning-scope-count" className="learning-scope-heading"><span>선택한 원문 {(selection?.chars || 0).toLocaleString()} / {scopes.max_chars.toLocaleString()}자</span>
-              <button type="button" className="learning-text-button" disabled={settingsDisabled || !range} onClick={() => { setRange(''); setError(''); }}>전체 선택</button></div>
+                ? `${pageNumbers.length}페이지 · 입력 가능: ${formatLearningNumbers(pageNumbers)}`
+                : `페이지 정보가 없는 자료 · 원문 구간 1-${scopes.units.length}`} />
+            <div id="learning-scope-count" className="learning-scope-heading"><span>선택한 원문 {(needsRange ? 0 : selection?.chars || 0).toLocaleString()} / {scopes.max_chars.toLocaleString()}자</span>
+              <button type="button" className="learning-text-button" disabled={settingsDisabled || !range} onClick={() => { setRange(''); setError(''); }}>{ranges.length ? '선택 해제' : '전체 선택'}</button></div>
           </div>
           {!pageNumbers.length && scopes.units.length > 0 && <details className="learning-unit-reference"><summary>원문 구간 번호 보기</summary>
             <ol>{scopes.units.map(unit => <li key={unit.id}>{unit.label}<small>{unit.chars.toLocaleString()}자</small></li>)}</ol>

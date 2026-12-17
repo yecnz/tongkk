@@ -1,4 +1,4 @@
-import type { Scope, Scopes } from '../services/learningSessions';
+import type { RangeProgress, Scope, Scopes } from '../services/learningSessions';
 
 export const MAX_LEARNING_SCOPE_INPUT = 2000;
 const MAX_PAGES = 300;
@@ -42,14 +42,16 @@ function parseNumbers(input: string, maximum: number, noun: string): number[] {
 
 export function resolveLearningScope(input: string, scopes: Scopes): LearningScopeSelection {
   const availablePages = learningPageNumbers(scopes);
-  const mode = availablePages.length ? 'pages' : 'units';
+  // A preamble and parts of an oversize page are addressable by source unit.
+  const unitInput = /^\s*구간\s+/;
+  const mode = availablePages.length && !unitInput.test(input) ? 'pages' : 'units';
   const all = !input.trim() || input.trim() === '전체';
   const result: LearningScopeSelection = { mode, scope: null, chars: 0, count: 0, all, error: '' };
   let chosen = scopes.units;
   let scope: Scope = { type: 'all' };
   try {
     if (!all) {
-      const numbers = parseNumbers(input, mode === 'pages' ? MAX_PAGES : MAX_UNITS, mode === 'pages' ? '페이지' : '개 구간');
+      const numbers = parseNumbers(input.replace(unitInput, ''), mode === 'pages' ? MAX_PAGES : MAX_UNITS, mode === 'pages' ? '페이지' : '개 구간');
       const available = new Set(mode === 'pages' ? availablePages : scopes.units.map((_, index) => index + 1));
       const missing = numbers.filter(number => !available.has(number));
       if (missing.length) {
@@ -79,7 +81,7 @@ export function resolveLearningScope(input: string, scopes: Scopes): LearningSco
 }
 
 /** Compact availability hint; never imply that a missing page exists. */
-export function formatLearningNumbers(numbers: number[]): string {
+export function formatLearningNumbers(numbers: number[], maxGroups = 8): string {
   const groups: string[] = [];
   for (let index = 0; index < numbers.length; index += 1) {
     const start = numbers[index];
@@ -87,5 +89,78 @@ export function formatLearningNumbers(numbers: number[]): string {
     while (index + 1 < numbers.length && numbers[index + 1] === end + 1) end = numbers[++index];
     groups.push(start === end ? String(start) : `${start}-${end}`);
   }
-  return groups.slice(0, 8).join(', ') + (groups.length > 8 ? '…' : '');
+  return groups.slice(0, maxGroups).join(', ') + (groups.length > maxGroups ? '…' : '');
+}
+
+export type SuggestedRange = {
+  input: string;
+  label: string;
+  chars: number;
+  key: string;
+  progress?: RangeProgress;
+};
+
+export const rangeKey = (scope?: Scope | null) => {
+  if (scope?.type === 'pages') return 'p:' + scope.pages?.join(',');
+  if (scope?.type === 'units') return 'u:' + scope.unit_ids?.join(',');
+  return '';
+};
+
+/** Keep repeated native and visual markers together. Only break a page into
+ * its source units if the page itself would not fit a single request. */
+export function suggestLearningRanges(source: Scopes): SuggestedRange[] {
+  const { units, max_chars: limit } = source;
+  const length = units.reduce((sum, unit) => sum + unit.chars + 2, -2);
+  if (length <= limit) return [];
+  const pages = new Map<number, number[]>();
+  const unnumbered: number[] = [];
+  units.forEach((unit, index) => {
+    if (!unit.page) { unnumbered.push(index); return; }
+    if (!pages.has(unit.page)) pages.set(unit.page, []);
+    pages.get(unit.page)!.push(index);
+  });
+  const progress = new Map(source.progress?.map(row => [row.unit_ids.join(','), row]));
+  const ranges: SuggestedRange[] = [];
+  let group: number[] = [];
+  let indices: number[] = [];
+  let chars = 0;
+  let asUnits = true;
+  const flush = () => {
+    if (!group.length) return;
+    const numbers = formatLearningNumbers(group, Infinity);
+    // Source order, even if the file groups native and visual text separately.
+    const ids = indices.sort((a, b) => a - b).map(i => units[i].id);
+    const scope: Scope = asUnits ? { type: 'units', unit_ids: ids } : { type: 'pages', pages: group };
+    const page = units[indices[0]].page;
+    const label = asUnits
+      ? (page ? page + '쪽 · ' : pages.size ? '머리말 · ' : '') + '구간 ' + numbers
+      : numbers + '쪽';
+    ranges.push({ input: asUnits && pages.size ? '구간 ' + numbers : numbers,
+      label, key: rangeKey(scope), chars, progress: progress.get(ids.join(',')) });
+    group = []; indices = []; chars = 0;
+  };
+  const append = (number: number, members: number[], size: number, byUnit: boolean) => {
+    if (asUnits !== byUnit || chars + size + 2 > limit || group.length >= (byUnit ? MAX_UNITS : MAX_PAGES)
+      || (byUnit && group.length > 0 && number !== group[group.length - 1] + 1)
+      || (!byUnit && group.length >= 150 && formatLearningNumbers([...group, number], Infinity).length > 1000)) flush();
+    if (size > limit) return; // A server predating unit subdivision may still return an oversize unit.
+    chars += size + (group.length ? 2 : 0);
+    asUnits = byUnit;
+    group.push(number);
+    indices.push(...members);
+  };
+  const addUnit = (index: number) => append(index + 1, [index], units[index].chars, true);
+  unnumbered.forEach(addUnit);
+  for (const [page, members] of [...pages].sort(([a], [b]) => a - b)) {
+    const size = members.reduce((sum, i) => sum + units[i].chars + 2, -2);
+    if (size > limit || page > 10000) {
+      flush();
+      members.forEach(addUnit);
+      flush();
+    } else {
+      append(page, members, size, false);
+    }
+  }
+  flush();
+  return ranges;
 }

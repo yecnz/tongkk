@@ -12,6 +12,30 @@ def source_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _split_span(text, start, end, page, label):
+    """Only subdivide units that could never fit in a single learning session."""
+    if end - start <= MAX_SOURCE_CHARS:
+        yield start, end, page, label
+        return
+    part = 1
+    while start < end:
+        remaining = end - start
+        count = (remaining + MAX_SOURCE_CHARS - 1) // MAX_SOURCE_CHARS
+        # Keep the last piece useful even for a 12,001-character paragraph.
+        target = (remaining + count - 1) // count
+        stop = start + target
+        if stop < end:
+            # Prefer a paragraph or sentence break near the target. Hard-wrap
+            # unbroken text at a Python codepoint boundary, preserving offsets.
+            for boundary in ("\n\n", "\n", ". ", " "):
+                at = text.rfind(boundary, start + 3 * target // 4, stop)
+                if at >= 0:
+                    stop = at + len(boundary)
+                    break
+        yield start, stop, page, f"{label} · {part}"
+        start, part = stop, part + 1
+
+
 def units(text: str) -> list[dict]:
     """Stable codepoint offsets, tied to the full source hash, not UI UTF-16 offsets."""
     markers = list(PAGE.finditer(text))
@@ -28,7 +52,8 @@ def units(text: str) -> list[dict]:
                  for i, start in enumerate(starts)]
     return [{"id": f"u{start}", "label": label, "page": page, "start": start, "end": end,
              "text": text[start:end], "chars": end - start}
-            for start, end, page, label in spans if text[start:end].strip()]
+            for span in spans for start, end, page, label in _split_span(text, *span)
+            if text[start:end].strip()]
 
 
 def select_source(text: str, scope: Scope) -> tuple[str, list[dict]]:

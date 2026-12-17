@@ -220,9 +220,13 @@ class Service:
     async def scopes(self, user, token, course, material):
         row = await self.repo.material(user, token, course, material)
         text = row["markdown"]
-        return {"material_name": row["name"], "source_hash": source_hash(text),
+        available = units(text)
+        current_hash = source_hash(text)
+        needs_ranges = sum(u["chars"] for u in available) + 2 * (len(available) - 1) > MAX_SOURCE_CHARS
+        progress = await self.repo.range_progress(user, course, material, current_hash) if needs_ranges else []
+        return {"material_name": row["name"], "source_hash": current_hash, "progress": progress,
                 "total_chars": len(text), "max_chars": MAX_SOURCE_CHARS,
-                "units": [{k: u[k] for k in ("id", "label", "page", "chars")} for u in units(text)]}
+                "units": [{k: u[k] for k in ("id", "label", "page", "chars")} for u in available]}
 
     def operation(self, kind, key, input_hash, data=None):
         model = kind in {"prepare", "evaluate"}

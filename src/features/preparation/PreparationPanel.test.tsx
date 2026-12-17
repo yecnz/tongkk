@@ -43,7 +43,7 @@ async function render(materialId = 'material') {
   await act(async () => root.render(h(MemoryRouter, null, h(PreparationPanel, { course: '강의', materialId, onApplied: mocks.applied }))));
 }
 beforeEach(() => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.resetAllMocks(); localStorage.clear(); mocks.owner = 'alice'; rows = [];
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.resetAllMocks(); localStorage.clear(); sessionStorage.clear(); mocks.owner = 'alice'; rows = [];
   mocks.courses.mockResolvedValue([{ id: 'course-id', name: '강의' }]); mocks.scopes.mockResolvedValue(scopes());
   mocks.request.mockImplementation(async (path: string, method: string, body?: { id: string }) => {
     if (method === 'POST') return prepared({ id: body?.id || 'request' });
@@ -110,11 +110,49 @@ it.each([[408, true], [422, false]])('keeps only ambiguous HTTP %s requests lock
 it('explains long source limits and accepts a smaller page range or literal 전체 for a short source', async () => {
   mocks.scopes.mockResolvedValue({ ...scopes(), units: scopes().units.map(unit => ({ ...unit, chars: 7000 })) });
   await render(); expect(button('선택한 학습 자료 준비').disabled).toBe(true);
-  expect(container.textContent).toContain('페이지 범위를 나눠'); await range('1');
+  expect(container.textContent).toContain('추천 범위 2개'); await range('1');
   expect(button('선택한 학습 자료 준비').disabled).toBe(false);
   mocks.scopes.mockResolvedValue(scopes()); await render('short-material'); await range('전체');
   expect(button('선택한 학습 자료 준비').disabled).toBe(false); await click('선택한 학습 자료 준비');
   expect(mocks.request.mock.calls.find(call => call[1] === 'POST')![2].pages).toBe('전체');
+});
+
+it('suggests page groups, shows the latest current result, and queues only the chosen group on demand', async () => {
+  mocks.scopes.mockResolvedValue({ ...scopes(), units: [1, 2, 3].map(page => ({ page, label: '', id: 'p' + page, chars: 5000 })) });
+  rows = [
+    prepared({ id: 'old', pages: '3', source_changed: true, artifacts: [artifact()] }),
+    prepared({ pages: '1,2', artifacts: [artifact('applied')] }),
+  ];
+  await render();
+  const options = container.querySelectorAll<HTMLButtonElement>('.suggested-range-options button');
+  expect(options).toHaveLength(2);
+  expect(options[0].textContent).toContain('저장됨');
+  expect(options[1].textContent).not.toContain('초안 있음');
+  await act(async () => options[0].click());
+  expect(pageRangeInput().value).toBe('1-2');
+  expect(options[0].getAttribute('aria-pressed')).toBe('true');
+  expect(mocks.request.mock.calls.some(call => call[1] === 'POST')).toBe(false);
+  await click('선택한 학습 자료 준비');
+  const posts = mocks.request.mock.calls.filter(call => call[1] === 'POST');
+  expect(posts).toHaveLength(1);
+  expect(posts[0][2]).toMatchObject({ pages: '1-2', source_hash: 'hash' });
+});
+
+it('restores upload choices and carries an exact text selection into preparation and study', async () => {
+  const key = 'tongkk:preparation-kinds:' + JSON.stringify(['alice', '강의', 'material']);
+  sessionStorage.setItem(key, JSON.stringify(['quiz', 'pack']));
+  mocks.scopes.mockResolvedValue({ ...scopes(), units: [1, 2, 3].map(i => ({ page: null, label: '', id: 'u' + i, chars: 5000 })) });
+  rows = [prepared({ unit_numbers: [1, 2], prepared_pack_key: 'key', artifacts: [artifact('applied')] })];
+  await render();
+  const link = new URL(container.querySelector('a')!.href);
+  expect(link.searchParams.get('pages')).toBe('구간 1-2');
+  expect(link.searchParams.get('pack')).toBe('key');
+  await act(async () => container.querySelectorAll<HTMLButtonElement>('.suggested-range-options button')[1].click());
+  await click('선택한 학습 자료 준비');
+  expect(mocks.request.mock.calls.find(call => call[1] === 'POST')![2]).toMatchObject({
+    pages: '', kinds: ['quiz', 'pack'], unit_ids: ['u3'], source_hash: 'hash',
+  });
+  expect(sessionStorage.getItem(key)).toBeNull();
 });
 
 it('explains how to split a long text that has no page markers', async () => {
@@ -129,6 +167,41 @@ it('offers a real retry after scope loading fails', async () => {
   await render(); expect(button('선택한 학습 자료 준비').disabled).toBe(true);
   await click('자료 범위 다시 불러오기');
   expect(button('선택한 학습 자료 준비').disabled).toBe(false); expect(container.textContent).not.toContain('범위 조회 실패');
+});
+
+it('keeps the latest ten requests accessible when opening an older draft or a history lookup fails', async () => {
+  rows = Array.from({ length: 10 }, (_, i) => prepared({ id: 'recent-' + i, pages: String(i + 2) }));
+  const older = prepared({ id: 'older', pages: '1', artifacts: [artifact()] });
+  const original = mocks.request.getMockImplementation()!;
+  let failed = true;
+  mocks.request.mockImplementation(async (...args) => {
+    if (args[0].startsWith('/preparation-requests/history?')) {
+      if (failed) throw new Error('offline');
+      return { requests: [{ ...older, created_at: '2026-12-15' }], has_more: false };
+    }
+    if (args[0] === '/preparation-requests/older') return older;
+    return original(...args);
+  });
+  await render(); await click('이전 준비 기록 보기');
+  expect(container.textContent).toContain('이전 기록을 불러오지 못했어요');
+  expect(container.textContent).toContain('11쪽');
+  failed = false;
+  await click('이전 준비 기록 접기'); await click('이전 준비 기록 보기');
+  const historyButton = [...container.querySelectorAll('button')].find(b => b.textContent.startsWith('1쪽 · 설명 학습'))!;
+  await act(async () => historyButton.click());
+  expect(container.textContent).toContain('11쪽');
+  expect(container.textContent).toContain('확인한 초안 저장');
+  expect(mocks.request.mock.calls.some(call => call[1] === 'POST')).toBe(false);
+});
+
+it('retains an older matching request returned by create after the latest list refreshes', async () => {
+  rows = Array.from({ length: 10 }, (_, i) => prepared({ id: 'recent-' + i }));
+  const older = prepared({ id: 'older', pages: '1', artifacts: [artifact()] });
+  const original = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation(async (...args) => args[1] === 'POST' || args[0] === '/preparation-requests/older' ? older : original(...args));
+  await render(); await range('1'); await click('선택한 학습 자료 준비');
+  expect(container.textContent).toContain('확인한 초안 저장');
+  expect(mocks.request.mock.calls.filter(call => call[1] === 'POST')).toHaveLength(1);
 });
 
 it('preserves pages and the prepared pack identity in the applied learning link', async () => {

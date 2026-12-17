@@ -1,14 +1,15 @@
 import { BACKEND_URL, getJsonRequestHeaders, parseApiError } from './backend';
 
 export class WorkflowError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, public code?: string) { super(message); }
 }
 export async function workflowRequest<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${BACKEND_URL}${path}`, { method, signal, headers: await getJsonRequestHeaders(),
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   if (!response.ok) {
     const data = await response.clone().json().catch(() => null);
-    throw new WorkflowError(typeof data?.detail?.message === 'string' ? data.detail.message : await parseApiError(response), response.status);
+    throw new WorkflowError(typeof data?.detail?.message === 'string' ? data.detail.message : await parseApiError(response),
+      response.status, data?.detail?.error_code);
   }
   return response.json();
 }

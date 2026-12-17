@@ -1,9 +1,11 @@
 import { BACKEND_URL, getJsonRequestHeaders } from './backend';
 
 export type Scope = { type: 'all' | 'pages' | 'units'; pages?: number[]; unit_ids?: string[] };
+export type RangeProgress = { session_id: string; status: 'preparing' | 'active' | 'paused' | 'completed'; unit_ids: string[] };
 export type Scopes = {
   material_name: string; source_hash: string; total_chars: number; max_chars: number;
   units: { id: string; label: string; page: number | null; chars: number }[];
+  progress?: RangeProgress[];
 };
 export type Feedback = { criteria: {
   criterion_id: string; status: 'met' | 'missing' | 'contradicted' | 'uncertain';

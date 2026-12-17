@@ -184,12 +184,19 @@ class ScopeUnit(BaseModel):
     chars: int
 
 
+class RangeProgress(BaseModel):
+    session_id: UUID
+    status: Literal["preparing", "active", "paused", "completed"]
+    unit_ids: list[str]
+
+
 class ScopesView(BaseModel):
     material_name: str
     source_hash: str
     total_chars: int
     max_chars: int
     units: list[ScopeUnit]
+    progress: list[RangeProgress] = Field(default_factory=list)
 
 
 class SessionSummary(BaseModel):

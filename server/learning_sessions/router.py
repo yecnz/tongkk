@@ -42,6 +42,11 @@ async def scopes(course_id: UUID, material_id: str = Query(min_length=1, max_len
     return await service.scopes(auth[0], auth[1], str(course_id), material_id)
 
 
+@router.get("/material-progress")
+async def material_progress(course_id: UUID, auth=Depends(session_user), service=Depends(get_service)):
+    return await service.repo.material_progress(auth[0], str(course_id))
+
+
 @router.get("", response_model=SessionList)
 async def listing(limit: int = Query(default=10, ge=1, le=30), auth=Depends(session_user), service=Depends(get_service)):
     return {"sessions": await service.repo.listing(auth[0], limit)}

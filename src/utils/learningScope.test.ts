@@ -1,11 +1,57 @@
 import { describe, expect, it } from 'vitest';
 import type { Scopes } from '../services/learningSessions';
-import { formatLearningNumbers, learningPageNumbers, resolveLearningScope } from './learningScope';
+import { formatLearningNumbers, learningPageNumbers, rangeKey, resolveLearningScope, suggestLearningRanges } from './learningScope';
 
 const scopes = (units: Scopes['units'], max_chars = 12000): Scopes => ({
   material_name: '자료', source_hash: 'source-hash', total_chars: units.reduce((sum, unit) => sum + unit.chars, 0), max_chars, units,
 });
 const unit = (id: string, page: number | null, chars = 100) => ({ id, page, chars, label: id });
+
+describe('suggested ranges', () => {
+  it('uses the server limit and separators, and avoids splitting exactly at the limit', () => {
+    const source = scopes([unit('a', 1, 5), unit('b', 2, 5)], 12);
+    expect(suggestLearningRanges(source)).toEqual([]);
+    expect(suggestLearningRanges({ ...source, max_chars: 11 }).map(r => r.input)).toEqual(['1', '2']);
+  });
+
+  it('keeps duplicate markers in original order and matches the exact session scope', () => {
+    const source = scopes([unit('a', 1), unit('b', 2), unit('c', 4), unit('d', 1), unit('e', 2)], 406);
+    source.progress = [{ session_id: 'done', unit_ids: ['a', 'b', 'd', 'e'], status: 'completed' }];
+    const ranges = suggestLearningRanges(source);
+    expect(ranges.map(r => r.input)).toEqual(['1-2', '4']);
+    expect(ranges[0].progress?.status).toBe('completed');
+    expect(ranges[1].progress).toBeUndefined();
+  });
+
+  it('keeps a preamble and makes the sections of one oversize page independently selectable', () => {
+    const source = scopes([unit('intro', null), unit('first', 1, 9000), unit('second', 1, 6000), unit('last', 2)]);
+    const ranges = suggestLearningRanges(source);
+    expect(ranges.map(r => r.input)).toEqual(['구간 1', '구간 2', '구간 3', '2']);
+    expect(ranges.map(r => resolveLearningScope(r.input, source).scope)).toEqual([
+      { type: 'units', unit_ids: ['intro'] }, { type: 'units', unit_ids: ['first'] },
+      { type: 'units', unit_ids: ['second'] }, { type: 'pages', pages: [2] },
+    ]);
+  });
+
+  it('produces a complete, disjoint cover for 400 sparse pages without truncated inputs', () => {
+    const source = scopes(Array.from({ length: 400 }, (_, i) => unit('u' + i, 1000 + 2 * i, 40)));
+    const selected = suggestLearningRanges(source).flatMap(range => {
+      expect(range.input.length).toBeLessThanOrEqual(1000);
+      const resolved = resolveLearningScope(range.input, source);
+      expect(rangeKey(resolved.scope)).toBe(range.key);
+      expect(resolved.chars).toBe(range.chars);
+      return resolved.scope!.pages!;
+    });
+    expect(selected).toEqual(learningPageNumbers(source));
+  });
+
+  it('caps explicit unit counts even for very short paragraphs and long materials', () => {
+    const source = scopes(Array.from({ length: 250 }, (_, i) => unit('u' + i, null, 50)));
+    const ranges = suggestLearningRanges(source);
+    expect(ranges.map(r => r.input)).toEqual(['1-100', '101-200', '201-250']);
+    expect(ranges.flatMap(r => resolveLearningScope(r.input, source).scope!.unit_ids!)).toEqual(source.units.map(u => u.id));
+  });
+});
 
 describe('page ranges', () => {
   it('counts seven unique pages and includes both native and visual units for each selected page', () => {

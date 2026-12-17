@@ -1,0 +1,23 @@
+.suggested-ranges { min-width: 0; }
+.suggested-ranges-heading {
+  display: flex; gap: 4px 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap;
+  margin-bottom: 8px; color: var(--color-text-secondary); font-size: var(--ui-caption);
+}
+.suggested-ranges-heading strong { font-weight: 600; color: var(--color-text-strong); }
+.suggested-range-options {
+  display: grid; gap: 6px; max-height: 192px; overflow-y: auto; overscroll-behavior: contain;
+}
+.suggested-ranges .suggested-range-options button {
+  display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center;
+  min-width: 0; width: 100%; padding: 8px 10px; gap: 2px 8px; line-height: 1.55; text-align: left;
+}
+.suggested-range-options span { min-width: 0; overflow-wrap: anywhere; }
+.suggested-range-options small { font-size: 12px; font-weight: 400; color: var(--color-text-secondary); }
+.suggested-range-options strong { color: var(--color-cyan-deep); font-weight: 600; }
+.suggested-ranges .suggested-range-options button[aria-pressed="true"] {
+  color: var(--color-pink-deep); border-color: currentColor; background: var(--color-tint-pink);
+}
+.suggested-ranges .suggested-range-options button:focus-visible { outline-offset: -2px; }
+@media (hover: hover) {
+  .suggested-ranges .suggested-range-options button:enabled:hover { border-color: var(--color-pink-deep); }
+}

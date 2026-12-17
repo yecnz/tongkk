@@ -219,3 +219,33 @@ it('does not reuse a prepared pack after changing its concept count', async () =
   await start();
   expect(request.mock.calls.find(call => call[1] === 'POST')![2]).not.toHaveProperty('prepared_pack_key');
 });
+
+it('splits long documents without starting work, marks exact progress and submits only the selected range', async () => {
+  const scopes = scopesResponse([1, 2, 3].map(page => ({ page, label: '', id: 'p' + page, chars: 5000 })));
+  const progress = [{ session_id: 'open', unit_ids: ['p1', 'p2'], status: 'paused' }, { session_id: 'old', unit_ids: ['p3'], status: 'completed' }];
+  request.mockImplementation(async (path: string) => path.startsWith('/scopes?') ? { ...scopes, progress } : { id: 'created' });
+  await render();
+  const buttons = container.querySelectorAll<HTMLButtonElement>('.suggested-range-options button');
+  expect(buttons).toHaveLength(2);
+  expect(buttons[0].textContent).toContain('학습 중');
+  expect(buttons[1].textContent).toContain('학습 완료');
+  expect(rangeInput().value).toBe('');
+  await act(async () => buttons[0].click());
+  expect(container.querySelector('a[href="/learn/open"]')).toBeTruthy();
+  await act(async () => buttons[1].click());
+  expect(rangeInput().value).toBe('3');
+  expect(container.querySelector('a[href="/learn/open"]')).toBeNull();
+  expect(request.mock.calls.some(call => call[1] === 'POST')).toBe(false);
+  await start();
+  expect(request.mock.calls.find(call => call[1] === 'POST')![2].scope).toEqual({ type: 'pages', pages: [3] });
+});
+
+it('opens a prepared portion of an oversize page without selecting other parts', async () => {
+  const scopes = scopesResponse([1, 2].map(i => ({ page: 1, label: '', id: 'u' + i, chars: 8000 })));
+  request.mockImplementation(async (path: string) => path.startsWith('/scopes?') ? scopes : { id: 'created' });
+  await render('&pages=' + encodeURIComponent('구간 2') + '&pack=' + 'a'.repeat(64));
+  await start();
+  expect(request.mock.calls.find(call => call[1] === 'POST')![2]).toMatchObject({
+    prepared_pack_key: 'a'.repeat(64), scope: { type: 'units', unit_ids: ['u2'] },
+  });
+});

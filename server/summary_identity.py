@@ -42,11 +42,13 @@ def normalize_pages(spec, markdown):
     return ','.join(map(str, sorted(selected)))
 
 
-def prepare_identity(request, user):
+def prepare_identity(request, user, *, full_source_hash=None):
     if len({m.id for m in request.materials}) != len(request.materials):
         raise ValueError('같은 자료를 중복 선택할 수 없어요.')
     pages = normalize_pages(request.pages, request.markdown)
-    source_hash = hashlib.sha256(request.markdown.encode()).hexdigest()
+    # Stored materials may be larger than the interactive request limit. The
+    # preparation service sends a bounded snapshot and its DB source version.
+    source_hash = full_source_hash or hashlib.sha256(request.markdown.encode()).hexdigest()
     config = {'materials': [m.model_dump() for m in request.materials], 'pages': pages,
               'focus_prompt': (request.focus_prompt or '').replace('\r\n', '\n').strip(),
               'template': request.template, 'model': os.getenv('OPENAI_MODEL', 'gpt-5.4-mini') if request.model == 'GPT'
