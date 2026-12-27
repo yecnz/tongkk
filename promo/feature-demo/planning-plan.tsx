@@ -63,6 +63,7 @@ export default function PlanningPlan() {
   function deletePlan(_p: Plan, index: number) { setPlans(previous => previous.filter((_, i) => i !== index)); }
   const planActionLabels = { retry_quiz: '퀴즈 다시 풀기', review_wrong: '오답 확인하기', review_summary: '요약 복습하기', read_material: '자료 보기', make_quiz: '퀴즈 만들기' };
   const resolvePlanCourse = (name?: string) => name === '알고리즘' ? name : undefined;
+  const openingPlan = false;
   const openPlanAction = (p: Plan) => navigate(p.action === 'review_wrong' ? '/review?tab=issues' : p.action?.includes('quiz') ? '/quiz' : '/summary');
   return <Card style={{ padding: 24 }} aria-label="오늘 할 일과 AI 학습 계획">
     <h2 style={{ margin: '0 0 16px', fontSize: 18, fontWeight: 800 }}>오늘 할 일</h2>

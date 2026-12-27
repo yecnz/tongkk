@@ -8,6 +8,7 @@ const tutorial = { open: nothing, maybeShow: nothing, ready: nothing, close: not
 export const useAuth = () => auth;
 export const useAuthGate = () => gate;
 export const useTutorial = () => tutorial;
+export const useTutorialHelp = () => tutorial.open;
 export const useSampleDemo = () => ({ openSampleDemo: nothing });
 export const AuthProvider = ({ children }: { children: ReactNode }) => children;
 export const AuthGateProvider = AuthProvider;
